@@ -17,7 +17,7 @@ import { downloadAndInstall } from './extensionUpdate';
 import { remoteFeatures } from './remoteFeatures';
 import { tr } from '../util/text';
 import { isClion } from '../util/host';
-import { UpdateRestart, type RestartCountdown } from './updateRestart';
+import { IDLE_RELOAD_MS, UpdateRestart, WAKE_GAP_MS, WOKE_WINDOW_MS, type RestartCountdown } from './updateRestart';
 import type { BananaboxLoader } from '../loader';
 
 export const API_BASE_URL = 'https://bananabox-api.niels-christophe.workers.dev';
@@ -78,6 +78,8 @@ export class RemoteControl implements vscode.Disposable {
   private restartWatch?: vscode.Disposable;
   private restartTicker?: NodeJS.Timeout;
   private restartItem?: vscode.StatusBarItem;
+  private wakeWatch?: NodeJS.Timeout;
+  private wokeAt = 0;
   private lastEdit = 0;
   /** A Bananabox run is in progress: the update restart waits for it. Set by the extension. */
   busy: () => boolean = () => false;
@@ -377,18 +379,31 @@ export class RemoteControl implements vscode.Disposable {
     }
   }
 
-  /** Restarts Bananabox into the installed `version` at a quiet moment, after a countdown. */
-  private scheduleRestart(version: string): void {
+  /**
+   * Switches to the installed `version` at a quiet moment, after a countdown. A version that can run in
+   * place replaces Bananabox's code without touching the window. Any other version needs a window reload
+   * (VS Code's extension host restart would bring back the old version): that one waits for the computer
+   * to wake up or for a long idle period, with no unsaved document.
+   */
+  private scheduleRestart(version: string, inPlace = true): void {
     this.restarter?.dispose();
     this.restartWatch ??= vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.contentChanges.length) this.lastEdit = Date.now();
     });
+    const loader = (globalThis as Record<symbol, unknown>)[Symbol.for('techneoncode.bananabox.loader')] as BananaboxLoader | undefined;
+    const root = inPlace ? loader?.swappable(version) : undefined;
+    if (!root) this.watchWake();
     const restarter = new UpdateRestart({
       busy: () => this.busy(),
       debugging: () => vscode.debug.activeDebugSession !== undefined,
       lastEdit: () => this.lastEdit,
-      show: (countdown) => this.showCountdown(countdown),
-      restart: () => this.restartInto(version),
+      show: (countdown) => this.showCountdown(countdown, root ? 'update.restartIn' : 'update.reloadIn'),
+      ...(loader && root
+        ? { restart: () => this.swapInto(loader, root, version) }
+        : {
+          safe: () => this.safeToReload(),
+          restart: async () => { await vscode.commands.executeCommand('workbench.action.reloadWindow'); },
+        }),
     });
     this.restarter = restarter;
     void restarter.run(version);
@@ -399,7 +414,7 @@ export class RemoteControl implements vscode.Disposable {
     this.restarter?.postpone();
   }
 
-  private showCountdown(countdown: RestartCountdown | undefined): void {
+  private showCountdown(countdown: RestartCountdown | undefined, key: 'update.restartIn' | 'update.reloadIn'): void {
     remoteFeatures.set({ ...remoteFeatures.status, restart: countdown });
     clearInterval(this.restartTicker);
     if (!countdown) {
@@ -412,37 +427,51 @@ export class RemoteControl implements vscode.Disposable {
     item.tooltip = countdown.postponesLeft > 0 ? t('update.laterTooltip', { n: countdown.postponesLeft }) : undefined;
     const tick = () => {
       const seconds = Math.max(0, Math.ceil((countdown.at - Date.now()) / 1000));
-      item.text = `$(sync~spin) ${t('update.restartIn', { seconds, version: countdown.version })}`;
+      item.text = `$(sync~spin) ${t(key, { seconds, version: countdown.version })}`;
     };
     tick();
     item.show();
     this.restartTicker = setInterval(tick, 1000);
     const later = t('update.later');
     void vscode.window
-      .showInformationMessage(t('update.restartIn', { seconds: Math.round((countdown.at - Date.now()) / 1000), version: countdown.version }),
+      .showInformationMessage(t(key, { seconds: Math.round((countdown.at - Date.now()) / 1000), version: countdown.version }),
         ...(countdown.postponesLeft > 0 ? [later] : []))
       .then((choice) => { if (choice === later) this.postponeUpdate(); });
   }
 
-  /** Only Bananabox restarts when the new version can run in place; otherwise the window reloads. */
-  private async restartInto(version: string): Promise<void> {
-    const loader = (globalThis as Record<symbol, unknown>)[Symbol.for('techneoncode.bananabox.loader')] as BananaboxLoader | undefined;
-    const root = loader?.swappable(version);
-    if (loader && root) {
-      try {
-        await loader.swap(root);
-        return;
-      } catch (error) {
-        log().error('Bananabox could not restart in place; reloading the window.', error);
-      }
+  private async swapInto(loader: BananaboxLoader, root: string, version: string): Promise<void> {
+    try {
+      await loader.swap(root);
+    } catch (error) {
+      log().error('Bananabox could not restart in place; waiting for a safe moment to reload the window.', error);
+      this.scheduleRestart(version, false);
     }
-    await vscode.commands.executeCommand('workbench.action.reloadWindow');
+  }
+
+  /** A window reload interrupts nobody: no unsaved document, and the computer just woke up or sat idle in the background. */
+  private safeToReload(): boolean {
+    if (vscode.workspace.textDocuments.some(d => d.isDirty)) return false;
+    const now = Date.now();
+    return now - this.wokeAt < WOKE_WINDOW_MS
+      || (now - this.lastEdit >= IDLE_RELOAD_MS && !vscode.window.state.focused);
+  }
+
+  /** VS Code has no sleep/resume event: a long gap between two timer ticks means the computer slept. */
+  private watchWake(): void {
+    if (this.wakeWatch) return;
+    let last = Date.now();
+    this.wakeWatch = setInterval(() => {
+      const now = Date.now();
+      if (now - last > WAKE_GAP_MS) this.wokeAt = now;
+      last = now;
+    }, 10_000);
   }
 
   dispose(): void {
     this.restarter?.dispose();
     this.restartWatch?.dispose();
     clearInterval(this.restartTicker);
+    clearInterval(this.wakeWatch);
     this.restartItem?.dispose();
     clearInterval(this.timer);
     this.lifetime.abort();

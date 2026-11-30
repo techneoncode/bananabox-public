@@ -6,6 +6,12 @@ export const QUIET_TYPING_MS = 20_000;
 /** Once every postpone is spent, the restart waits at most this long for a quiet moment. */
 export const FORCE_AFTER_MS = 2 * 60_000;
 const POLL_MS = 2_000;
+/** A gap this long between two timer ticks means the computer slept. */
+export const WAKE_GAP_MS = 60_000;
+/** A window reload stays allowed this long after the computer woke up. */
+export const WOKE_WINDOW_MS = 2 * 60_000;
+/** No edit for this long, with the window in the background, also allows a window reload. */
+export const IDLE_RELOAD_MS = 30 * 60_000;
 
 export interface RestartCountdown {
   at: number;
@@ -22,6 +28,11 @@ export interface RestartDeps {
   /** Shows the countdown, or hides it with `undefined`. */
   show(countdown: RestartCountdown | undefined): void;
   restart(): Promise<void>;
+  /**
+   * Set when the restart reloads the whole window: it then also waits for this, and is never forced.
+   * Re-checked when the countdown ends.
+   */
+  safe?(): boolean;
   now?(): number;
   sleep?(ms: number, signal: AbortSignal): Promise<void>;
 }
@@ -46,13 +57,14 @@ export class UpdateRestart {
   }
 
   private quiet(): boolean {
-    return !this.deps.busy() && !this.deps.debugging() && this.now - this.deps.lastEdit() >= QUIET_TYPING_MS;
+    return !this.deps.busy() && !this.deps.debugging() && this.now - this.deps.lastEdit() >= QUIET_TYPING_MS
+      && (this.deps.safe?.() ?? true);
   }
 
   async run(version: string): Promise<void> {
     while (!this.lifetime.signal.aborted) {
       const since = this.now;
-      const limit = this.postponesLeft === 0 ? FORCE_AFTER_MS : Infinity;
+      const limit = this.postponesLeft === 0 && !this.deps.safe ? FORCE_AFTER_MS : Infinity;
       while (!this.quiet() && this.now - since < limit) {
         if (!await this.sleep(POLL_MS)) return;
       }
@@ -64,7 +76,10 @@ export class UpdateRestart {
       this.onPostpone = undefined;
       this.deps.show(undefined);
       if (this.lifetime.signal.aborted) return;
-      if (!postponed) return this.deps.restart();
+      if (!postponed) {
+        if (this.deps.safe?.() ?? true) return this.deps.restart();
+        continue;
+      }
       if (!await this.sleep(POSTPONE_MS)) return;
     }
   }
