@@ -3,6 +3,17 @@
 All notable changes to Bananabox are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.4] - 2026-11-30
+
+### Added
+- Projects: **Locate repo** points Bananabox to a folder where the project's repository is already cloned, instead of cloning it again. Bananabox checks the folder's remote first.
+- Settings: `bananabox.timeFormat` picks the 12 or 24-hour clock for every time Bananabox shows. `auto` keeps following the interface language.
+
+### Fixed
+- Updates: when the new version cannot replace the running one in place, VS Code now reloads at a quiet moment (after waking up or a long idle period, with no unsaved document) so the update is really applied.
+- Agenda: the auto-registration switch stays round in the sidebar.
+- Season: "Projects at once" counts the ongoing projects instead of the peak over the whole timeline.
+
 ## [2.1.3] - 2026-11-27
 
 ### Added
