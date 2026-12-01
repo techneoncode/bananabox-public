@@ -3,6 +3,27 @@
 All notable changes to Bananabox are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.0] - 2026-12-01
+
+### Added
+- **Reproduce** tab: replays the grader's tests on your machine, test by test, in the grader's order. Each test shows what the grader saw, what is prepared on disk, the command run and the expected exit code, then whether your program passes and whether it behaves like the grader. Open it from a project, the report or the comparison.
+- **Suggest with Copilot** drafts the command of each grader test from the subject, the test names and the grader's report, with the GitHub Copilot model you pick. Every request is shown before it is sent, and nothing runs until you click Run locally. Turn it off with `bananabox.copilotRecipes`.
+- Tests that need files run in a fresh temporary folder built from setup steps (folders, files, permissions including SUID, SGID and sticky bits, links, dates), deleted afterwards.
+- Categories the grader does not detail before the final delivery get one test per counted test, described to Copilot by the category's achievement title.
+- **Suggest anyway** asks Copilot again for tests that already have a command, for example with another model. **Replace guesses with Copilot** redoes every command guessed from the repository. **Fix with Copilot** corrects recipes that disagree with the grader, using their last local result.
+- **Export JSON** opens every recipe of a grader run, with the grader's verdicts and the last local result, in one document to share.
+
+### Changed
+- Recipes and check settings are saved in Bananabox's own storage, never in the repository: nothing to add to `.gitignore`. An existing `.bananabox.json` is still read and used as the starting point.
+- Run locally runs every task by default, including unsaved drafts as shown. The This task / All tasks choice is kept across restarts.
+- The model picker lists only the Copilot models you can choose, Auto first.
+- Report: tasks keep the grader's order, and search also matches test names and messages.
+
+### Fixed
+- Grader results load again: MyEpitech changed the address of a run's report and the shape of the run list.
+- Results are read even when no registration was matched for the project.
+- A test printing megabytes (large boards) is judged on its exit code instead of failing with "Output was too large"; only the start of its output is shown.
+
 ## [2.1.4] - 2026-11-30
 
 ### Added
