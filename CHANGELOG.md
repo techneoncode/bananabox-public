@@ -3,6 +3,35 @@
 All notable changes to Bananabox are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.0] - 2026-12-01
+
+### Added
+- **Defense** rehearsal. A new **Defense** section on the project screen has a **Prepare** button that opens a page where you practise the questions a teacher asks at an Epitech defense, about your own code.
+  - GitHub Copilot reads a compact view of your local clone and writes 6 precise questions about real files and functions:
+    - walk through the program from `main`
+    - how an algorithm works
+    - what you would change to add or replace a feature
+    - how it is tested
+    - what happens on bad input
+  - Each question names its file and function. One click opens the code at that line.
+  - Answer in your own words, then click **Check my answers**. Each answer gets a verdict (**Solid**, **Partial** or **Shaky**), a short correction, and what the teacher expects to hear.
+  - Pick the language of the questions and corrections (**Français** or **English**) on the page, whatever the extension's language.
+  - Questions, answers and corrections are kept per project and are still there after a restart.
+  - **New questions** look at other functions than the previous set.
+- **Reproduce** has two tabs:
+  - **Recipes**: everything you configure (scope, Copilot drafts, the build command, each test's scenario and editor).
+  - **Results**: the last local run, test by test. A test opens its exit code, the output diff and stderr, and **Open its recipe** takes you back to it.
+  - The **Results** tab shows a spinner while tests run, then the number of failures (or of passes).
+  - **Run locally** switches to **Results** on its own.
+
+### Changed
+- Defense requests are kept small:
+  - Only a map of your files and function names, a few function bodies chosen on your machine (always `main`, then the most branching, recursive or dispatching code), and a short excerpt of the subject are sent, with comments and indentation removed.
+  - Checking answers sends no code at all: only the question, its answer key and your answer. Unchanged answers are never sent again.
+  - As with recipes, every request is shown with its size before it is sent, and identical requests are answered from the cache.
+- The Defense page only needs GitHub Copilot to be installed. `bananabox.copilotRecipes` still only controls the Reproduce tab.
+- Links from the grader report into Reproduce open the **Recipes** tab on the chosen task.
+
 ## [2.2.0] - 2026-12-01
 
 ### Added
