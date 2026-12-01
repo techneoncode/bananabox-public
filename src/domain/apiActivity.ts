@@ -22,8 +22,8 @@ const staticRoutes = new Set([
 export function activityRoute(path: string): string {
   const route = path.split(/[?#]/, 1)[0];
   if (staticRoutes.has(route)) return route;
-  if (/^\/api\/students\/test-results\/[^/]+$/.test(route)) {
-    return '/api/students/test-results/{resultId}';
+  if (/^\/api\/students\/test-results\/[^/]+\/[^/]+$/.test(route)) {
+    return '/api/students/test-results/{projectId}/{resultId}';
   }
   if (/^\/api\/events\/[^/]+\/slots$/.test(route)) {
     return '/api/events/{eventId}/slots';

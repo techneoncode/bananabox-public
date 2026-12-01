@@ -469,6 +469,11 @@
           "default": "ask",
           "markdownDescription": "What to do once a project repository has been cloned."
         },
+        "bananabox.copilotRecipes": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show **Suggest with Copilot** in the Reproduce tab. It drafts the commands the grader likely ran from the subject and the grader's results, using the GitHub Copilot model you pick. Every request is shown to you before it is sent; nothing runs until you save and run it."
+        },
         "bananabox.confirmGraderRun": {
           "type": "boolean",
           "default": true,

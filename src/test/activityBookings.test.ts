@@ -25,6 +25,9 @@ test('grader preserves successful FullSkillReport tasks before the first failure
   assert.deepEqual(detail.tasks.map(t => t.name), names);
   assert.deepEqual(detail.tasks.map(t => t.status), ['passed', 'passed', 'passed', 'passed', 'failed', 'passed']);
   assert.equal(detail.total, 12); assert.equal(detail.passed, 11);
+  const described = normalizeDetail({ skills: [{ BreakdownSkillReport: { name: 'Algorithm app. - Generating column', breakdown: { count: 3, passed: 3, crashed: 0, mandatoryFailed: 0 } } }],
+    achievements: [{ title: 'One-column boards (generator)', testCategoryName: 'Algorithm app. - Generating column', unlocked: true }] });
+  assert.equal(described.tasks[0].achievement, 'One-column boards (generator)', 'the achievement describes an undetailed category');
   const counts = normalizeDetail({ skills: [{ FullSkillReport: { name: 'A', tests: [{ passed: false, crashed: true, mandatory: true }, { skipped: true }] } }] });
   assert.equal(counts.tasks[0].crashed, 1); assert.equal(counts.tasks[0].mandatoryFailed, 1);
   const matched = normalizeDetail({ skills: [{ FullSkillReport: { name: '02 - task02', tests: [{ passed: true }] } }], poolTrace: '====================\ntask02 - testing cat\n====================\ntask02 - testing cat: SUCCESS' });

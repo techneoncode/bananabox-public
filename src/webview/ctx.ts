@@ -3,9 +3,10 @@ import type { HostMessage, PanelTab, StateSnapshot, WebviewMessage } from '../sh
 import type { Milestone } from '../domain/milestones';
 import type { ActivityLimitsVM, ActivitySlotVM, ActivityVM, CalendarVM, Person, GraderVM, StyleScanVM, SubjectState, ValgrindVM, TestResultDetail } from '../shared/types';
 import type { Lang } from './format';
-import type { GuidedVM, ReadinessVM, ReproductionVM, SubjectFunctionsVM } from '../shared/deliveryTypes';
+import type { GuidedVM, ReadinessVM, ReproductionJob, ReproductionRunVM, SubjectFunctionsVM } from '../shared/deliveryTypes';
+import type { RecipeSuggestion } from '../domain/recipeSuggestion';
 
-export type Tab = 'grader' | 'valgrind' | 'history' | 'subject' | 'activities' | 'details' | 'prepare';
+export type Tab = 'grader' | 'reproduce' | 'valgrind' | 'history' | 'subject' | 'activities' | 'details' | 'prepare';
 /** Tabs the host may request (protocol names). */
 export type HostTab = PanelTab;
 export const hostTab = (tab: HostTab): Tab => (tab === 'overview' ? 'details' : tab.startsWith('prepare-') ? 'prepare' : tab as Tab);
@@ -19,6 +20,22 @@ export interface ResultEntry {
 
 /** Sidebar app: the bottom tabs. */
 export type AppTab = 'home' | 'projects' | 'agenda' | 'me';
+
+/** A test command being edited in the Reproduce tab, as typed (validated by the host on save). */
+export interface StepDraft {
+  command: string;
+  stdin: string;
+  expectedExit: string;
+  expectedStdout: string;
+  /** Folder steps as form rows; `null` runs the command in the repository instead of a temporary folder. */
+  setup: Array<{ kind: 'mkdir' | 'write' | 'chmod' | 'symlink' | 'touch'; path: string; value: string }> | null;
+  /** Where the draft came from (Copilot drafts keep their source when saved). */
+  source: 'manual' | 'copilot';
+  needsEnv?: string;
+  why?: string;
+}
+
+export const TABS: readonly Tab[] = ['grader', 'reproduce', 'valgrind', 'history', 'subject', 'activities', 'details', 'prepare'];
 
 export interface UiState {
   /** Sidebar app: the bottom tab shown; unset opens Projects. */
@@ -59,6 +76,10 @@ export interface UiState {
   pipelineFocus?: Record<number, string | null>;
   /** The event the Prepare page checks; unset follows the nearest one. */
   milestone?: Milestone;
+  /** Reproduce tab, per project: the run, the focused task and test, and whether Run covers one task or all. */
+  reproduce?: Record<number, { resultId?: number; task?: string; test?: string; scope?: 'task' | 'all'; editing?: string }>;
+  /** Unsaved test commands, by `draftKey(resultId, task, test)`. */
+  stepDrafts?: Record<string, StepDraft>;
   /** Passed tasks the user unfolded, per result. */
   showPassed?: Set<number>;
   /** Home: timeline window and the project shown in the detail card. */
@@ -88,7 +109,13 @@ export interface Ctx {
     debug?: boolean | null; building?: boolean }>;
   readiness: Map<number, ReadinessVM>;
   functionRules: Map<number, { names: string[]; pending?: boolean; subject?: SubjectFunctionsVM; disabled?: boolean }>;
-  reproductions: Map<number, ReproductionVM>;
+  reproductions: Map<number, ReproductionRunVM>;
+  /** What we believe the grader ran, per project, for the result shown in the Reproduce tab. */
+  recipes?: Map<number, { resultId: number; loading: boolean; recipe: ReproductionJob | null; error: string | null }>;
+  /** Copilot's last drafts (or its error), per project. */
+  suggestions?: Map<number, { resultId: number; loading: boolean; suggestion: RecipeSuggestion | null; error: string | null; nothingLeft?: boolean;
+    /** Tasks the request asked about, so "Suggest anyway" asks the same ones. */
+    tasks?: string[] }>;
   guided: Map<number, GuidedVM>;
   comparisonFiles?: Map<string, { loading: boolean; files: string[] | null }>;
   calendar?: CalendarVM | null;

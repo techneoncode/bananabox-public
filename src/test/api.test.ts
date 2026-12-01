@@ -41,6 +41,8 @@ test('API contract: auth, pagination beyond ten pages, grader and credential bou
     assert.equal(calls.at(-1)?.url.pathname, '/api/units/2026/G-CPE-100/STG-1/projects/3227');
     await client.startGrader({ year: 2026, unitCode: 'G-CPE-100', instanceCode: 'STG-1', projectId: 3227, registrationId: 35569 });
     assert.equal(calls.at(-1)?.url.pathname, '/api/units/2026/G-CPE-100/STG-1/projects/3227/registrations/35569/ta');
+    globalThis.fetch = async () => Response.json([{ id: 7975925 }, { id: 7975935 }]);
+    assert.deepEqual((await client.testResults(3645)).map(r => r.id), [7975925, 7975935]); // bare array, as MyEpitech sends it
     await assert.rejects(client.download('https://foreign.example/subject.pdf'), /foreign host/);
     globalThis.fetch = async () => Response.json({ message: 'Forbidden' }, { status: 403 });
     await assert.rejects(client.verify());

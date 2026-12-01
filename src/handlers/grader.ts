@@ -138,7 +138,7 @@ export async function loadResult(
     ) {
       return;
     }
-    const detail = await c.grader.detail(resultId);
+    const detail = await c.grader.detail(projectId, resultId);
     c.post(
       { type: 'result', projectId, resultId, detail, error: null },
       surface,

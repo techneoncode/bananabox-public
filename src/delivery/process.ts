@@ -78,8 +78,10 @@ export async function executeLocal(
     }, (recipe.timeoutSeconds ?? 60) * 1000);
 
     const append = (old: string, value: string) => {
-      if (old.length + value.length > LIMIT) truncated = true;
-      return (old + value).slice(0, LIMIT);
+      if (old.length + value.length <= LIMIT) return old + value;
+      truncated = true;
+      // Full already: keep draining the pipe without copying the kept part again.
+      return old.length >= LIMIT ? old : (old + value).slice(0, LIMIT);
     };
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');

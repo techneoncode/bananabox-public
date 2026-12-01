@@ -5,6 +5,7 @@ import type {
   SkillBreakdown,
   StyleCounts,
   TestResultDetail,
+  TestCase,
   TestResultSummary,
   TestTask,
   TraceStep,
@@ -125,6 +126,24 @@ export function extractSkills(raw: Json): SkillBreakdown[] {
   return [...new Map(out.map(skill => [skill.name, skill])).values()];
 }
 
+/** Per-test results of each skill, keyed by skill name, from the detail endpoint's `FullSkillReport`s. */
+export function extractTests(raw: Json): Map<string, TestCase[]> {
+  const out = new Map<string, TestCase[]>();
+  for (const entry of Array.isArray(raw.skills) ? raw.skills as Json[] : []) {
+    const report = entry?.FullSkillReport ?? entry;
+    if (!report?.name || !Array.isArray(report.tests)) continue;
+    out.set(String(report.name), (report.tests as Json[]).map(t => ({
+      name: String(t?.name ?? ''),
+      passed: t?.passed === true,
+      crashed: t?.crashed === true,
+      skipped: t?.skipped === true,
+      mandatory: t?.mandatory === true,
+      comment: typeof t?.comment === 'string' ? t.comment : '',
+    })));
+  }
+  return out;
+}
+
 function style(raw: Json): StyleCounts {
   const v = raw.codingStyle?.value ?? {};
   return {
@@ -223,6 +242,7 @@ function verdict(body: string): 'passed' | 'failed' | 'unknown' {
 export function buildTasks(
   skills: SkillBreakdown[],
   sections: TraceSection[],
+  tests: Map<string, TestCase[]> = new Map(),
 ): TestTask[] {
   const bySection = new Map(sections.map((s) => [s.name.toLowerCase(), s]));
   const used = new Set<string>();
@@ -247,6 +267,7 @@ export function buildTasks(
       : 'unknown';
     return {
       name: skill.name,
+      ...(tests.has(skill.name) ? { tests: tests.get(skill.name) } : {}),
       status: section
         ? verdict(section.body) === 'unknown'
           ? fromCounts
@@ -289,13 +310,22 @@ export function normalizeDetail(
 ): TestResultDetail {
   const summary = normalizeSummary(raw, fallbackId);
   const trace = str(raw.poolTrace);
+  const achievements = new Map<string, string>();
+  for (const a of Array.isArray(raw.achievements) ? raw.achievements as Json[] : []) {
+    if (typeof a?.testCategoryName === 'string' && typeof a?.title === 'string' && a.title.trim()) {
+      achievements.set(a.testCategoryName, a.title.trim().slice(0, 200));
+    }
+  }
   const cov: Json = raw.coverage?.Default
     ?? Object.values(raw.coverage ?? {})[0]
     ?? {};
 
   return {
     ...summary,
-    tasks: buildTasks(summary.skills, trace ? splitTrace(trace) : []),
+    tasks: buildTasks(summary.skills, trace ? splitTrace(trace) : [], extractTests(raw)).map((task) => {
+      const title = achievements.get(task.name);
+      return title ? { ...task, achievement: title } : task;
+    }),
     rawTrace: trace,
     staticTrace: str(raw.staticTrace),
     coverage: {

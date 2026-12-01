@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { renderPipeline as renderReadiness } from '../webview/views/pipeline';
 import { renderReadout } from '../webview/views/readout';
 import { renderComparison } from '../webview/views/comparison';
-import { renderReproduction } from '../webview/views/reproduction';
+import { commandText, draftKey, draftStep, renderReproduce, rowsFromSetup, setupFromRows } from '../webview/views/reproduce';
 import { renderProject } from '../webview/views/detail';
 import { renderActivities } from '../webview/views/activities';
 import { renderList } from '../webview/views/list';
@@ -12,7 +12,7 @@ import { renderValgrind } from '../webview/views/valgrind';
 import { createT } from '../shared/i18n';
 import type { Ctx } from '../webview/ctx';
 import type { ProjectVM, GraderVM, TestResultDetail, TestResultSummary } from '../shared/types';
-import type { ReadinessVM } from '../shared/deliveryTypes';
+import type { ReadinessVM, ReproductionJob } from '../shared/deliveryTypes';
 import { renderOutputDiff } from '../webview/views/graderAnalysis';
 import { renderAvailability, renderLensRestriction } from '../webview/views/availability';
 import { expiryOf } from '../webview/format';
@@ -348,13 +348,118 @@ test('comparison defaults to the latest two attempts and loads only those report
   assert.deepEqual(messages.at(-1), { type: 'compareCommits', projectId: 1, before: 2, after: 3 });
 });
 
-test('automatic build reproduction explains its scope and exposes a one-click rerun', () => {
-  const { ctx, messages } = context();
-  ctx.reproductions.set(1, { projectId: 1, resultId: 3, task: 'task01', status: 'passed', mode: 'build', detected: true, command: 'make -C task01', stdout: 'compiled', stderr: '', expectedStdout: null, expectedExitCode: 0, exitCode: 0, durationMs: 100, error: null });
-  const root = renderReproduction(ctx, 1) as unknown as DomElement;
-  assert.match(root.textContent, /La tâche compile/); assert.match(root.textContent, /tests cachés du grader ne sont pas reproduits/);
-  root.all('button').find(b => b.textContent.includes('Relancer'))!.click();
-  assert.deepEqual(messages[0], { type: 'reproduce', projectId: 1, resultId: 3, task: 'task01' });
+test('Reproduce tab lists grader tasks in order, runs one task or all, and offers Copilot only when available', () => {
+  const { ctx, project, grader, messages } = context();
+  grader.history = [summary(3)];
+  const detail = { ...summary(3), tasks: [], rawTrace: null, staticTrace: null, coverage: { lines: null, branches: null, log: null }, makeError: null, deliveryError: null, bannedFunctions: null } as TestResultDetail;
+  ctx.results.set(3, { loading: false, detail, error: null });
+  let root = renderReproduce(ctx, project) as unknown as DomElement;
+  assert.deepEqual(messages.at(-1), { type: 'loadRecipe', projectId: 1, resultId: 3 });
+
+  const recipe: ReproductionJob = { resultId: 3, builds: [{ command: ['make'] }], buildAssumed: true, tasks: [
+    { task: '01 - Error handling', tests: [{ name: 'test_usage_h_arg', step: { command: ['./my_sudo', '-h'], source: 'manual', expectedExitCode: 0 }, oracle: { kind: 'passed', message: 'PASSED' } }] },
+    { task: '02 - User tests', tests: [
+      { name: 'I AM root (test_root_user)', step: null, oracle: { kind: 'timeout', timeoutSeconds: 10, message: 'Crashed - Timed out after 10s' } },
+      { name: 'test_basic_user4', step: { command: ['./my_sudo', '-u', 'user4', 'id'], source: 'copilot' }, oracle: { kind: 'output', pattern: 'OK\n$', observed: { exit: 84 }, message: '' } },
+    ] },
+    { task: '03 - Legacy', legacy: true, tests: [{ name: '03 - Legacy', step: { command: ['make', 'tests_run'], source: 'repository', expectedExitCode: 0 }, oracle: { kind: 'passed', message: '' } }] },
+  ] };
+  ctx.recipes!.set(1, { resultId: 3, loading: false, recipe, error: null });
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  const text = root.textContent;
+  assert.ok(text.indexOf('01 - Error handling') < text.indexOf('02 - User tests'), 'grader order');
+  assert.match(text, /Supposée/); assert.match(text, /1 sans commande/); assert.match(text, /Brouillon Copilot/);
+  assert.ok(!root.all('button').some(b => b.textContent.includes('Suggérer avec Copilot')), 'no Copilot without it');
+
+  root.all('button').find(b => b.textContent.includes('Lancer en local'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'reproduce', projectId: 1, resultId: 3, tasks: ['01 - Error handling', '02 - User tests', '03 - Legacy'] }, 'all tasks by default');
+  root.all('button').find(b => b.textContent.includes('Cette tâche'))!.click();
+  ctx.ui.stepDrafts = { [draftKey(3, '02 - User tests', 'I AM root (test_root_user)')]: { command: './my_sudo id', stdin: '', expectedExit: '0', expectedStdout: '', setup: null, source: 'copilot' } };
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  root.all('button').find(b => b.textContent.includes('Lancer en local'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'reproduce', projectId: 1, resultId: 3, tasks: ['02 - User tests'], drafts: [
+    { task: '02 - User tests', test: 'I AM root (test_root_user)', step: { command: ['./my_sudo', 'id'], source: 'copilot', expectedExitCode: 0 } }] }, 'unsaved drafts run as shown');
+  ctx.ui.stepDrafts = {};
+  root.all('button').find(b => b.textContent.includes('Toutes les tâches'))!.click();
+  ctx.state.copilot = { available: true, model: 'GPT Mini' };
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  root.all('button').find(b => b.textContent.includes('Lancer en local'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'reproduce', projectId: 1, resultId: 3, tasks: ['01 - Error handling', '02 - User tests', '03 - Legacy'] });
+  assert.match(root.textContent, /Modèle : GPT Mini/);
+  root.all('button').find(b => b.textContent.includes('Suggérer avec Copilot'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'suggestRecipe', projectId: 1, resultId: 3, tasks: ['01 - Error handling', '02 - User tests', '03 - Legacy'] });
+  ctx.suggestions!.set(1, { ...ctx.suggestions!.get(1)!, loading: false, error: 'Tout a déjà une commande.', nothingLeft: true });
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  root.all('button').find(b => b.textContent.includes('Suggérer quand même'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'suggestRecipe', projectId: 1, resultId: 3, tasks: ['01 - Error handling', '02 - User tests', '03 - Legacy'], all: true });
+  root.all('button').find(b => b.textContent.includes('Remplacer 1 supposition(s) avec Copilot'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'suggestRecipe', projectId: 1, resultId: 3, tasks: ['03 - Legacy'] }, 'every guess, whatever the scope');
+  root.all('button').find(b => b.textContent.includes('Exporter en JSON'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'exportRecipes', projectId: 1, resultId: 3 });
+});
+
+test('Reproduce tab: drafts are saved all at once, the scenario shows the folder as a tree, and results list every test', () => {
+  const { ctx, project, grader, messages } = context();
+  grader.history = [summary(3)];
+  ctx.results.set(3, { loading: false, detail: { ...summary(3), tasks: [] } as unknown as TestResultDetail, error: null });
+  const oracle = { kind: 'other' as const, message: '' };
+  const recipe: ReproductionJob = { resultId: 3, builds: [], buildAssumed: false, tasks: [{ task: '01 - options', tests: [
+    { name: 'Accept -a after the directory path', step: null, oracle },
+    { name: 'No permission', step: null, oracle },
+  ] }] };
+  renderReproduce(ctx, project);
+  ctx.recipes!.set(1, { resultId: 3, loading: false, recipe, error: null });
+  ctx.ui.stepDrafts = {
+    [draftKey(3, '01 - options', 'Accept -a after the directory path')]: { command: './my_ls d -a', stdin: '', expectedExit: '0', expectedStdout: '', source: 'copilot',
+      setup: rowsFromSetup([{ mkdir: 'd' }, { write: 'd/.hidden' }, { write: 'd/visible', text: 'hello' }]) },
+    [draftKey(3, '01 - options', 'No permission')]: { command: './my_ls locked', stdin: '', expectedExit: '84', expectedStdout: '', source: 'copilot',
+      setup: rowsFromSetup([{ mkdir: 'locked' }, { chmod: 'locked', mode: '000' }]) },
+  };
+  ctx.ui.reproduce![1] = { task: '01 - options', test: 'Accept -a after the directory path' };
+  let root = renderReproduce(ctx, project) as unknown as DomElement;
+  const text = root.textContent;
+  assert.match(text, /\$ \.\/my_ls d -a/); assert.match(text, /Préparer/); assert.match(text, /d\//); assert.match(text, /\.hidden/); assert.match(text, /“hello”/);
+  assert.match(text, /Code de sortie 0/); assert.doesNotMatch(text, /"mkdir"/, 'no JSON shown');
+
+  root.all('button').find(b => b.textContent.includes('Enregistrer tous les brouillons (2)'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'saveRecipeSteps', projectId: 1, resultId: 3, steps: [
+    { task: '01 - options', test: 'Accept -a after the directory path', step: { command: ['./my_ls', 'd', '-a'], source: 'copilot', expectedExitCode: 0, setup: [{ mkdir: 'd' }, { write: 'd/.hidden' }, { write: 'd/visible', text: 'hello' }] } },
+    { task: '01 - options', test: 'No permission', step: { command: ['./my_ls', 'locked'], source: 'copilot', expectedExitCode: 84, setup: [{ mkdir: 'locked' }, { chmod: 'locked', mode: '000' }] } },
+  ] });
+  assert.deepEqual(ctx.ui.stepDrafts, {}, 'drafts cleared once sent');
+
+  const run = (name: string, status: 'passed' | 'failed', exitCode: number) => ({ name, status, command: './my_ls', source: 'copilot' as const, stdout: 'out', stderr: '', exitCode, timedOut: false,
+    durationMs: 5, expectedExitCode: 0, expectedStdout: null, reproduced: null, passes: status === 'passed', error: null });
+  ctx.reproductions.set(1, { projectId: 1, resultId: 3, status: 'done', build: null, error: null, tasks: [{ task: '01 - options', tests: [
+    run('Accept -a after the directory path', 'passed', 0), run('No permission', 'failed', 1)] }] });
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  assert.match(root.textContent, /Résultats/); assert.match(root.textContent, /1 réussi/); assert.match(root.textContent, /1 échoue/);
+  root.all('button').find(b => b.textContent.includes('No permission') && b.className.includes('repro-result-row'))!.click();
+  assert.equal(ctx.ui.reproduce![1].test, 'No permission', 'a result row opens its test');
+
+  ctx.state.copilot = { available: true, model: 'GPT Mini' };
+  ctx.reproductions.set(1, { projectId: 1, resultId: 3, status: 'done', build: null, error: null, tasks: [{ task: '01 - options', tests: [
+    run('Accept -a after the directory path', 'passed', 0), { ...run('No permission', 'failed', 0), status: 'mismatch' as const }] }] });
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  assert.match(root.textContent, /en désaccord avec le grader/); assert.doesNotMatch(root.textContent, /échoue/);
+  root.all('button').find(b => b.textContent.includes('Corriger 1 avec Copilot'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'suggestRecipe', projectId: 1, resultId: 3, tasks: [], fix: [{ task: '01 - options', test: 'No permission' }] });
+});
+
+test('a test draft becomes a validated step; an empty command forgets nothing but saves null', () => {
+  assert.deepEqual(draftStep({ command: "./my_sudo -u 'user 4' id", stdin: 'pw\n', expectedExit: '84', expectedStdout: '', setup: null, source: 'copilot', why: 'subject: -u' }),
+    { command: ['./my_sudo', '-u', 'user 4', 'id'], source: 'copilot', stdin: 'pw\n', expectedExitCode: 84, why: 'subject: -u' });
+  assert.equal(draftStep({ command: '  ', stdin: '', expectedExit: '', expectedStdout: '', setup: null, source: 'manual' }), null);
+  assert.deepEqual(draftStep({ command: '', stdin: '', expectedExit: 'x', expectedStdout: '', setup: null, source: 'copilot', needsEnv: 'needs sudoers' }),
+    { command: null, source: 'copilot', needsEnv: 'needs sudoers' });
+  const setup = [{ mkdir: 'd' }, { write: 'd/.hidden' }, { write: 'd/f', text: 'hi' }, { chmod: 'd/f', mode: '000' }, { symlink: 'd/l', target: 'f' }, { touch: 'd/old', mtime: '2001-02-03' }];
+  assert.deepEqual(setupFromRows(rowsFromSetup(setup)), setup, 'rows round trip');
+  assert.deepEqual(draftStep({ command: './my_ls d -a', stdin: '', expectedExit: '0', expectedStdout: '', source: 'copilot', setup: rowsFromSetup(setup.slice(0, 2)) }),
+    { command: ['./my_ls', 'd', '-a'], source: 'copilot', expectedExitCode: 0, setup: [{ mkdir: 'd' }, { write: 'd/.hidden' }] });
+  assert.deepEqual(draftStep({ command: './a', stdin: '', expectedExit: '', expectedStdout: '', source: 'manual', setup: [{ kind: 'write', path: '  ', value: '' }] })?.setup, [], 'blank rows are dropped');
+  for (const args of [['./a', "it's"], ['./a', 'two words', '-x'], ['./a', '']]) {
+    assert.deepEqual(draftStep({ command: commandText(args), stdin: '', expectedExit: '', expectedStdout: '', setup: null, source: 'manual' })?.command, args);
+  }
 });
 
 test('inline function input adds lists, rejects invalid names, removes chips and retains an unfinished draft', () => {
@@ -584,8 +689,8 @@ test('Activities has its own category, with no sessions disclosure left in the m
   assert.match(root.textContent, /Non annoncé/);
   assert.doesNotMatch(root.textContent, /estimée/);
   const nav = root.all('div').find(n => n.className.includes('tabs'))!;
-  assert.deepEqual(nav.all('button').map(b => b.textContent.trim()), ['Grader', 'Préparer', 'Valgrind', 'Historique', 'Sujet', 'Activités', 'Détails']);
-  nav.all('button')[5].click();
+  assert.deepEqual(nav.all('button').map(b => b.textContent.trim()), ['Grader', 'Reproduire', 'Préparer', 'Valgrind', 'Historique', 'Sujet', 'Activités', 'Détails']);
+  nav.all('button')[6].click();
   assert.equal(ctx.ui.tab, 'activities');
   root = renderProject(ctx, project) as unknown as DomElement;
   assert.match(root.textContent, /Aucune activité disponible/);

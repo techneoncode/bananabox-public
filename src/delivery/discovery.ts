@@ -255,6 +255,7 @@ export async function discoverPlan(
       ? explicit.forbiddenFunctions
       : report?.bannedFunctions ?? [],
     recipes: explicit?.recipes ?? Object.create(null),
+    ...(explicit?.graderTests ? { graderTests: explicit.graderTests } : {}),
   };
   if (!required.length && files.some(sourceFile)) {
     config.requiredFiles = files.filter(sourceFile);
@@ -466,6 +467,10 @@ export async function inferRecipe(
       }
     }
   }
+
+  // Per-test grader results without a trace give no command: the repo's own test
+  // target (`make tests_run`) would run the student's unit tests, not this task.
+  if (!task.trace && task.tests?.length) return null;
 
   const target = TEST_TARGETS.find((t) => project.targets.includes(t));
   if (target) {

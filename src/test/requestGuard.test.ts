@@ -97,7 +97,7 @@ test('request guard: invalidation after a change forces the next read', async ()
 });
 
 test('cache policy: results never change, sign-in is never cached, unknown routes are not kept', () => {
-  assert.ok(cachePolicy('/api/students/test-results/42').ttl >= 3_600_000);
+  assert.ok(cachePolicy('/api/students/test-results/3645/42').ttl >= 3_600_000);
   assert.equal(cachePolicy('/api/auth/verify').ttl, 0);
   assert.equal(cachePolicy('/api/users/a/avatar').ttl, 0);
   assert.ok(cachePolicy('/api/units/2026/B-CPE-110/PAR-1-1/projects/9/registrations/3/ta').floor >= 5_000);

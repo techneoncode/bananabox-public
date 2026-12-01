@@ -17,7 +17,8 @@ import { clearPdfHosts } from './views/subject';
 import { classify, sortProjects } from '../domain/projects';
 import { detailChoiceKey } from './sections';
 import { renderAvailability, renderLensRestriction } from './views/availability';
-import { hostTab } from './ctx';
+import { hostTab, TABS, type Tab } from './ctx';
+import { commandText, draftKey, rowsFromSetup } from './views/reproduce';
 import { notice } from './ui';
 import { applyPalette } from './palette';
 import { renderApp } from './app/shell';
@@ -66,6 +67,8 @@ const ctx: Ctx = {
   readiness: new Map(),
   functionRules: new Map(),
   reproductions: new Map(),
+  recipes: new Map(),
+  suggestions: new Map(),
   guided: new Map(),
   comparisonFiles: new Map(),
   calendarSlots: new Map(),
@@ -114,12 +117,19 @@ const requested = new Set<number>(), peeked = new Set<number>();
 let focused: number | null | undefined;
 let lastRoute = '';
 let pendingTab: UiState['tab'] = null;
-const savedUi = vscode.getState() as { sections?: Record<string, boolean>; nav?: { project: number | null; tab: UiState['tab']; list: boolean; app?: UiState['appTab'] } } | null;
+const savedUi = vscode.getState() as { sections?: Record<string, boolean>; nav?: { project: number | null; tab: UiState['tab']; list: boolean; app?: UiState['appTab'] }; scopes?: Record<string, unknown> } | null;
+// Reproduce tab: "This task" or "All tasks" per project, kept across restarts so Run locally runs what it ran before.
+for (const [id, scope] of Object.entries(savedUi?.scopes ?? {})) {
+  if (Number.isSafeInteger(Number(id)) && (scope === 'task' || scope === 'all')) (ui.reproduce ??= {})[Number(id)] = { scope };
+}
+const reproScopes = () => Object.fromEntries(Object.entries(ui.reproduce ?? {}).flatMap(([id, s]) => (s.scope ? [[id, s.scope]] : [])));
+let savedScopes = JSON.stringify(reproScopes());
 if (surface === 'sidebar' && !isCalendar && savedUi?.nav) {
   ui.sidebarProject = typeof savedUi.nav.project === 'number' ? savedUi.nav.project : null;
   ui.showList = savedUi.nav.list === true;
   ui.appTab = savedUi.nav.app;
-  pendingTab = savedUi.nav.tab ?? null;
+  // Saved state may come from another version: keep only a tab this one has.
+  pendingTab = TABS.includes(savedUi.nav.tab as Tab) ? savedUi.nav.tab : null;
 }
 /** The sidebar app's tab bar and sheet, drawn by the last route and pinned around the scroller. */
 let appChrome: HTMLElement[] = [];
@@ -283,13 +293,16 @@ function render(): void {
   };
 
   swap();
-  if (changedView && surface === 'sidebar') persist();
+  const scopes = JSON.stringify(reproScopes());
+  if ((changedView && surface === 'sidebar') || scopes !== savedScopes) persist();
 }
 
 /** Disclosure choices and, in the sidebar, where the user was; never grader traces or authentication data. */
 function persist(): void {
+  savedScopes = JSON.stringify(reproScopes());
   vscode.setState({
     sections: Object.fromEntries([...detailsChoice].slice(-500)),
+    scopes: reproScopes(),
     nav: surface === 'sidebar' && !isCalendar ? { project: ui.sidebarProject ?? null, tab: ui.tab, list: ui.showList, app: ui.appTab } : undefined,
   });
 }
@@ -399,6 +412,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ctx.functionRules.clear();
         ui.functionDrafts = {};
         ctx.reproductions.clear();
+        ctx.recipes?.clear();
+        ctx.suggestions?.clear();
+        ui.stepDrafts = {};
         ctx.guided.clear();
         ctx.comparisonFiles?.clear();
         ctx.graderCommands?.clear();
@@ -542,6 +558,31 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       if (ctx.state.auth.status !== 'signedIn') break;
       if (m.reproduction) ctx.reproductions.set(m.projectId, m.reproduction);
       else ctx.reproductions.delete(m.projectId);
+      schedule();
+      break;
+    case 'recipe':
+      if (ctx.state.auth.status !== 'signedIn') break;
+      ctx.recipes?.set(m.projectId, { resultId: m.resultId, loading: false, recipe: m.recipe, error: m.error });
+      schedule();
+      break;
+    case 'recipeSuggestion':
+      if (ctx.state.auth.status !== 'signedIn') break;
+      ctx.suggestions?.set(m.projectId, { ...ctx.suggestions.get(m.projectId), resultId: m.resultId, loading: false, suggestion: m.suggestion, error: m.error, nothingLeft: m.nothingLeft === true });
+      if (m.suggestion) {
+        const drafts = ui.stepDrafts ??= {};
+        for (const { task, test, step } of m.suggestion.steps) {
+          drafts[draftKey(m.resultId, task, test)] = {
+            command: step.command ? commandText(step.command) : '',
+            stdin: step.stdin ?? '',
+            expectedExit: step.expectedExitCode === undefined ? '' : String(step.expectedExitCode),
+            expectedStdout: step.expectedStdout ?? '',
+            setup: rowsFromSetup(step.setup),
+            source: 'copilot',
+            ...(step.needsEnv ? { needsEnv: step.needsEnv } : {}),
+            ...(step.why ? { why: step.why } : {}),
+          };
+        }
+      }
       schedule();
       break;
     case 'guided':

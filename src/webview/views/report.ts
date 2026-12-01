@@ -10,6 +10,7 @@ import { chip, gut, type Tone } from '../ui';
 import { ring, stackBar, tokenBlocks } from '../charts';
 import { enterPart } from '../motion';
 import { scoreTrend } from './trend';
+import { openInReproduce } from './reproduce';
 
 export function scoreClass(score: number | null): string {
   return score === null ? 'none' : score >= 100 ? 'perfect' : score >= 70 ? 'good' : score >= 40 ? 'mid' : 'bad';
@@ -127,26 +128,17 @@ function fillResult(ctx: Ctx, root: HTMLElement, d: TestResultDetail, grader: Gr
 
   if (d.tasks.length > 0) {
     const q = ctx.ui.traceQuery.trim().toLowerCase();
-    const tasks = q ? d.tasks.filter(x => x.name.toLowerCase().includes(q) || x.trace.toLowerCase().includes(q)) : d.tasks;
+    const tasks = q ? d.tasks.filter(x => x.name.toLowerCase().includes(q) || x.trace.toLowerCase().includes(q)
+      || x.tests?.some(c => c.name.toLowerCase().includes(q) || c.comment.toLowerCase().includes(q))) : d.tasks;
     const passedCount = d.tasks.filter(x => x.status === 'passed').length;
     root.append(h('div.tasks-head',
       h('h3', t('result.tasks'), h('span.counter', `${passedCount}/${d.tasks.length}`)),
       h('div.searchbar.small', icon('search'), h('input.search', { type: 'search', placeholder: t('result.filterTraces'), 'aria-label': t('result.filterTraces'), value: ctx.ui.traceQuery, dataset: { keep: 'trace' },
         oninput: (e: Event) => ((ctx.ui.traceQuery = (e.target as HTMLInputElement).value), ctx.rerender()) }))));
-    const failing = tasks.filter(x => x.status !== 'passed'), passing = tasks.filter(x => x.status === 'passed');
+    // Grader order (01, 02, 03...), passed and failed together, as MyEpitech shows them.
     const list = h('div.g-list');
-    failing.forEach((task, i) => list.append(taskRow(ctx, d, task, q, projectId, i + 1)));
-    if (passing.length && (q || !failing.length)) passing.forEach((task, i) => list.append(taskRow(ctx, d, task, q, projectId, failing.length + i + 1)));
+    tasks.forEach(task => list.append(taskRow(ctx, d, task, q, projectId, d.tasks.indexOf(task) + 1)));
     root.append(part(list));
-    if (passing.length && !q && failing.length) {
-      const shown = ctx.ui.showPassed?.has(d.id) ?? false;
-      const group = h('details.passed-group', { open: shown, ontoggle: (e: Event) => {
-        const set = ctx.ui.showPassed ??= new Set();
-        if ((e.target as HTMLDetailsElement).open) set.add(d.id); else set.delete(d.id);
-      } }, h('summary', gut(null, 'pass'), icon('chevron-right', 'chev'), h('span.muted.small', t('report.passed', { n: passing.length }))));
-      if (shown) passing.forEach((task, i) => group.append(taskRow(ctx, d, task, q, projectId, failing.length + i + 1)));
-      root.append(group);
-    }
     if (tasks.length === 0) root.append(h('p.muted.small', t('list.noMatch')));
   } else if (d.total === 0) {
     root.append(h('p.muted.small', t('result.noTasks')));
@@ -179,6 +171,8 @@ function taskRow(ctx: Ctx, d: TestResultDetail, task: TestTask, query: string, p
     h('button.g-row.task-head', { 'aria-expanded': String(open), onclick: toggle },
       gut(n, taskTone(task)),
       h('span.g-main', icon('chevron-right', 'chev'), h('span.name', task.name),
+        task.passed > 0 && task.passed < task.count && chip('pass', ctx.t('result.passedN', { n: task.passed })),
+        task.count - task.passed - task.crashed > 0 && chip('warn', ctx.t('result.failedN', { n: task.count - task.passed - task.crashed })),
         task.crashed > 0 && chip('fail', ctx.t('result.crashed', { n: task.crashed })),
         task.mandatoryFailed > 0 && chip('fail', ctx.t('result.mandatory', { n: task.mandatoryFailed }))),
       h('span.g-side', task.count > 0 ? `${task.passed}/${task.count}` : '')));
@@ -186,12 +180,17 @@ function taskRow(ctx: Ctx, d: TestResultDetail, task: TestTask, query: string, p
     const body = h('div.task-body');
     const analysis = renderTaskAnalysis(ctx, projectId, taskEvidence(d, task));
     if (analysis) body.append(analysis);
-    body.append(task.trace ? traceBlock(task.trace, query, ctx.t('result.output'), ctx) : h('p.muted.small', ctx.t('result.noOutput')));
+    if (task.tests?.length) body.append(h('ul.test-cases', task.tests.map(c => h('li', { class: c.passed ? 'ok' : 'ko' },
+      icon(c.passed ? 'check' : 'close'),
+      h('div.test-case',
+        h('div.test-name', h('span', highlight(c.name, query)), c.crashed && chip('fail', ctx.t('result.crash')), c.mandatory && !c.passed && chip('fail', ctx.t('result.mandatoryTest'))),
+        c.comment && h('pre.test-out', highlight(c.comment, query)))))));
+    if (task.trace) body.append(traceBlock(task.trace, query, ctx.t('result.output'), ctx));
+    else if (!task.tests?.length) body.append(h('p.muted.small', ctx.t('result.noOutput')));
     const grader = ctx.graders.get(projectId);
     if (grader) body.append(history(ctx, grader, task.name));
     if (task.status === 'failed') body.append(h('div.actions',
-      h('button.btn.small', { disabled: ctx.reproductions.get(projectId)?.status === 'running', onclick: () => ctx.post({ type: 'reproduce', projectId, resultId: d.id, task: task.name }) }, icon('debug-alt'), ctx.t('reproduce.run')),
-      h('button.icon-btn.small', { title: ctx.t('reproduce.configure'), 'aria-label': ctx.t('reproduce.configure'), onclick: () => ctx.post({ type: 'reproduce', projectId, resultId: d.id, task: task.name, configure: true }) }, icon('settings-gear'))));
+      h('button.btn.small.ghost', { onclick: () => openInReproduce(ctx, projectId, d.id, task.name) }, icon('debug-rerun'), ctx.t('reproduce.open'))));
     if (task.steps.length) body.append(h('ul.steps', task.steps.map(s => h('li', { class: s.ok === true ? 'ok' : s.ok === false ? 'ko' : '' }, icon(s.ok === true ? 'check' : s.ok === false ? 'close' : 'circle-small'), s.label))));
     row.append(body);
   }

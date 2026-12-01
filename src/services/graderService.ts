@@ -336,8 +336,8 @@ export class GraderService implements vscode.Disposable {
     const tokensMoved = !!prev?.quota
       && !!change.quota
       && change.quota.consumed !== prev.quota.consumed;
-    const needResults = project.registered
-      && (force
+    // Results are per student, not per registration: read them even when no registration was matched.
+    const needResults = (force
         || readAt === undefined
         || !prev?.history
         || tokensMoved
@@ -450,7 +450,8 @@ export class GraderService implements vscode.Disposable {
     const gen = this.generation;
     const tick = async () => {
       if (this.disposed || gen !== this.generation) return;
-      const state = await this.refreshRuns(project);
+      // Fresh: the run list is cached 45 s, longer than a poll interval.
+      const state = await fresh(() => this.refreshRuns(project));
       if (this.disposed || gen !== this.generation) return;
       if ((!state || state.running) && Date.now() - startedAt < MAX_POLL_MS) {
         this.pollers.set(project.id, setTimeout(
@@ -473,13 +474,13 @@ export class GraderService implements vscode.Disposable {
     this.pollers.set(project.id, setTimeout(tick, pollDelay(0)));
   }
 
-  async detail(resultId: number): Promise<TestResultDetail> {
+  async detail(projectId: number, resultId: number): Promise<TestResultDetail> {
     const cached = this.details.get(resultId);
     if (cached) return cached;
 
     const gen = this.generation;
     const detail = normalizeDetail(
-      await this.client.testResult(resultId),
+      await this.client.testResult(projectId, resultId),
       resultId,
     );
     if (gen !== this.generation || this.disposed) {

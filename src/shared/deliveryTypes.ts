@@ -1,3 +1,6 @@
+import type { TestOracle } from '../domain/graderComment';
+import type { SetupOp } from '../domain/sandboxSetup';
+
 export interface LocalCommand {
   command: string[];
   timeoutSeconds?: number;
@@ -12,6 +15,49 @@ export interface ReproductionRecipe extends LocalCommand {
   build?: LocalCommand;
 }
 
+/** What we believe the grader ran for one of its tests. `command: null` means "not known yet". */
+export interface TestStep {
+  command: string[] | null;
+  cwd?: string;
+  stdin?: string;
+  expectedExitCode?: number;
+  expectedStdout?: string;
+  timeoutSeconds?: number;
+  /**
+   * Where the command came from: typed by the user, read in a grader trace, drafted by Copilot,
+   * or guessed from the repository (a test target or script; old trace-format tasks only).
+   */
+  source: 'manual' | 'trace' | 'copilot' | 'repository';
+  /**
+   * Files and folders the test needs, made in a fresh temporary folder before the call. When set
+   * (even empty), the call runs in that folder with `./<binary>` taken from the repository, and
+   * the folder is deleted after.
+   */
+  setup?: SetupOp[];
+  /** The test needs setup that cannot be made locally (other users, sudoers, root...). */
+  needsEnv?: string;
+  why?: string;
+}
+
+/** One grader test to replay: the command we believe the grader ran, and what the grader reported. */
+export interface JobTest {
+  name: string;
+  step: TestStep | null;
+  oracle: TestOracle;
+  /** The expected stdout came from a grader log: compare up to the first difference only. */
+  expectedFromLog?: boolean;
+}
+
+export interface ReproductionJob {
+  resultId: number;
+  /** Build commands, run once before any test. */
+  builds: LocalCommand[];
+  /** The build was not seen in a grader log. */
+  buildAssumed: boolean;
+  /** `legacy`: a category without per-test detail: numbered tests, or one step for the whole category. */
+  tasks: Array<{ task: string; legacy?: boolean; tests: JobTest[] }>;
+}
+
 export interface DeliveryConfig {
   version: 1;
   build?: LocalCommand;
@@ -19,6 +65,8 @@ export interface DeliveryConfig {
   requiredFiles: string[];
   forbiddenFunctions: string[];
   recipes: Record<string, ReproductionRecipe>;
+  /** Per grader task, per grader test: the command believed to reproduce it. */
+  graderTests?: Record<string, Record<string, TestStep>>;
 }
 
 export type CheckStatus = 'pass' | 'fail' | 'unknown' | 'running';
@@ -78,22 +126,45 @@ export interface ReadinessVM {
   unreproducedCommands?: string[];
 }
 
-export interface ReproductionVM {
-  expectedFromLog?: boolean;
-  projectId: number;
-  resultId: number;
-  task: string;
-  status: 'running' | 'passed' | 'failed' | 'cancelled' | 'error';
-  command: string;
+/** One grader test replayed locally. */
+export interface TestRunVM {
+  name: string;
+  /** `mismatch`: the grader passed this test but the recipe's expectation fails: the recipe is wrong, not the code. */
+  status: 'pending' | 'running' | 'passed' | 'failed' | 'mismatch' | 'ran' | 'error' | 'cancelled' | 'needsCommand' | 'needsEnv';
+  command: string | null;
+  source: TestStep['source'] | null;
+  needsEnv?: string;
   stdout: string;
   stderr: string;
-  expectedStdout: string | null;
-  expectedExitCode: number;
   exitCode: number | null;
+  timedOut: boolean;
   durationMs: number;
+  expectedExitCode: number | null;
+  expectedStdout: string | null;
+  /** Compare the expected output from the first difference only (expected text came from a grader log). */
+  expectedFromLog?: boolean;
+  reproduced: boolean | null;
+  passes: boolean | null;
   error: string | null;
-  mode?: 'recipe' | 'tests' | 'build';
-  detected?: boolean;
+  /** The output was longer than what the tab shows: only its start is in `stdout` / `stderr`. */
+  outputCut?: boolean;
+}
+
+export interface ReproductionRunVM {
+  projectId: number;
+  resultId: number;
+  status: 'running' | 'done' | 'cancelled' | 'error';
+  build: {
+    command: string;
+    status: 'pending' | 'running' | 'ok' | 'failed' | 'cancelled';
+    /** Not seen in a grader log: the repository's own build was used. */
+    assumed: boolean;
+    stdout: string;
+    stderr: string;
+    durationMs: number;
+  } | null;
+  tasks: Array<{ task: string; tests: TestRunVM[] }>;
+  error: string | null;
 }
 
 export type DeliveryStep =

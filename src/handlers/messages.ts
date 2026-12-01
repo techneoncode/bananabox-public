@@ -34,6 +34,7 @@ import { tr } from '../util/text';
 const PANEL_TABS: PanelTab[] = [
   'overview',
   'grader',
+  'reproduce',
   'valgrind',
   'history',
   'subject',
@@ -516,7 +517,25 @@ export async function handleMessage(
     case 'compareCommits':
       return c.compareCommits(m.projectId, m.before, m.after);
     case 'reproduce':
-      return c.reproduce(m.projectId, m.resultId, m.task, m.configure === true);
+      return c.reproduce(m.projectId, m.resultId, m.tasks, Array.isArray(m.drafts) ? m.drafts.slice(0, 500) : []);
+    case 'loadRecipe':
+      return c.pushRecipe(m.projectId, m.resultId, surface);
+    case 'exportRecipes':
+      return c.exportRecipes(m.projectId, m.resultId);
+    case 'saveRecipeStep':
+      return c.saveReproductionSteps(m.projectId, m.resultId, [{ task: m.task, test: m.test, step: m.step }]);
+    case 'saveRecipeSteps':
+      return c.saveReproductionSteps(m.projectId, m.resultId, m.steps);
+    case 'suggestRecipe':
+      return c.suggestRecipe(m.projectId, m.resultId, m.tasks, Array.isArray(m.skip) ? m.skip.filter(x => typeof x === 'string') : [],
+        Array.isArray(m.fix) ? m.fix.filter(x => typeof x?.task === 'string' && typeof x?.test === 'string').slice(0, 200) : [], m.all === true);
+    case 'pickCopilotModel':
+      try {
+        await c.copilot.pickModel();
+      } catch (e) {
+        c.toast('error', e instanceof Error ? e.message : String(e));
+      }
+      return;
     case 'loadResult':
       return c.loadResult(surface, m.projectId, m.resultId);
     case 'cloneProject':

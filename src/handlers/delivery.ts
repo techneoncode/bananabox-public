@@ -1,10 +1,16 @@
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, relative } from 'node:path';
+import { basename, dirname, isAbsolute, relative } from 'node:path';
 import * as vscode from 'vscode';
 import { fresh } from '../api/requestGuard';
 import type { ProjectRules } from '../codingStyle/api';
-import { configureRecipe } from '../delivery/configure';
-import { discoverPlan, inferRecipe } from '../delivery/discovery';
+import { saveTestSteps, type StepUpdate } from '../delivery/configure';
+import { privateConfigPath, testStep } from '../delivery/config';
+import { planReproduction, undetailedTestNames } from '../delivery/reproducePlan';
+import { buildRecipePrompt } from '../domain/recipePrompt';
+import { recipeExport } from '../domain/reproduction';
+import type { RecipeSuggestion } from '../domain/recipeSuggestion';
+import { extractPdfText } from '../services/pdfText';
+import { discoverPlan } from '../delivery/discovery';
 import {
   changes,
   deliveryGitState,
@@ -179,11 +185,21 @@ export async function watchLocal(c: Controller, project: ProjectVM) {
       c.readiness.invalidate(project.id);
     }
   };
+  // Bananabox's own copy of the config lives outside the repository: hand edits refresh the checks too.
+  const own = privateConfigPath(root);
+  const configWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dirname(own), basename(own)));
+  const configChanged = () => {
+    if (c.readiness.get(project.id)?.status !== 'running') c.readiness.invalidate(project.id);
+  };
   const subscriptions = [
     watcher,
     watcher.onDidChange(changed),
     watcher.onDidCreate(changed),
     watcher.onDidDelete(changed),
+    configWatcher,
+    configWatcher.onDidChange(configChanged),
+    configWatcher.onDidCreate(configChanged),
+    configWatcher.onDidDelete(configChanged),
   ];
   c.localWatchers.set(project.id, {
     dispose: () => subscriptions.forEach(s => s.dispose()),
@@ -206,7 +222,7 @@ export async function checkReadiness(c: Controller, projectId?: number) {
 
   const latest = c.grader.get(project.id)?.history?.at(-1);
   const report = latest
-    ? await c.grader.detail(latest.id).catch(() => undefined)
+    ? await c.grader.detail(project.id, latest.id).catch(() => undefined)
     : undefined;
   const scope = c.functionScope();
   const custom = c.customFunctions(project.id);
@@ -271,23 +287,26 @@ export async function loadComparisonFiles(
   }
 }
 
+/** Replays the chosen grader tasks locally (one, or all of a run), building once first. */
 export async function reproduce(
   c: Controller,
   projectId: number,
   resultId: number,
-  task: string,
-  edit: boolean,
+  tasks: string[],
+  drafts: unknown[] = [],
 ) {
   if (
-    typeof task !== 'string' ||
+    !Array.isArray(tasks) ||
+    !tasks.length ||
+    !tasks.every(x => typeof x === 'string') ||
     !Number.isSafeInteger(resultId) ||
     !c.grader.get(projectId)?.history.some(r => r.id === resultId)
   ) {
     return;
   }
   const session = c.auth.accessToken;
-  const detail = await c.grader.detail(resultId);
-  if (!detail.tasks.some(t => t.name === task)) return;
+  const detail = await c.grader.detail(projectId, resultId);
+  if (!tasks.some(name => detail.tasks.some(t => t.name === name))) return;
 
   const project = c.projects.get(projectId);
   const root = project && await c.localRoot(project);
@@ -297,53 +316,114 @@ export async function reproduce(
     return;
   }
 
-  let plan = await discoverPlan(root, detail);
-  let inferred = await inferRecipe(
-    root,
-    detail.tasks.find(t => t.name === task)!,
-    plan,
-  );
-  if (edit || !inferred) {
-    if (!(await configureRecipe(root, task, t))) return;
-    if (edit) return;
-
-    plan = await discoverPlan(root, detail);
-    inferred = await inferRecipe(
-      root,
-      detail.tasks.find(t => t.name === task)!,
-      plan,
-    );
+  const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
+  const job = await planReproduction(root, detail, tasks, plan);
+  // Run what the tab shows: an unsaved draft replaces its test's saved step, once validated like a save.
+  const invalid: string[] = [];
+  for (const draft of drafts as Array<{ task?: unknown; test?: unknown; step?: unknown }>) {
+    const test = job.tasks.find(x => x.task === draft?.task)?.tests.find(x => x.name === draft?.test);
+    if (!test) continue;
+    try {
+      test.step = testStep(draft.step, `${draft.task} / ${draft.test}`);
+    } catch (e) {
+      invalid.push(e instanceof Error ? e.message : String(e));
+    }
   }
+  if (invalid.length) c.toast('error', t('reproduce.saveErrors', { n: invalid.length, first: invalid[0] }));
   if (
-    !inferred ||
     !c.auth.isSignedIn ||
     session !== c.auth.accessToken ||
     !(await vscode.workspace.saveAll(false))
   ) {
     return;
   }
+  await c.reproduction.run(projectId, root, job);
+}
 
-  await c.reproduction.run(
-    projectId,
-    root,
-    resultId,
-    task,
-    inferred.recipe,
-    inferred.mode === 'build' ? undefined : plan.config.build,
-    inferred.mode,
-    inferred.detected,
-  );
-  const location =
-    /(?:^|\s)((?:[\w.-]+\/)*[\w.-]+\.(?:c|h|cpp)):(\d+)(?::(\d+))?/.exec(
-      detail.tasks.find(t => t.name === task)?.trace ?? '',
-    );
-  if (location) {
-    await c.openFileAt(
-      root,
-      location[1],
-      Number(location[2]),
-      Number(location[3] ?? 1),
-    );
+/**
+ * Saves commands for grader tests from the Reproduce tab (one, or every draft at once); a `null`
+ * step forgets the saved one. Steps that fail validation are reported and the others still saved.
+ */
+export async function saveReproductionSteps(
+  c: Controller,
+  projectId: number,
+  resultId: number,
+  items: unknown,
+) {
+  const t = createT(config.language());
+  const project = c.projects.get(projectId);
+  const root = project && await c.localRoot(project);
+  if (!root || !Array.isArray(items) || items.length > 500) return;
+  if (!c.grader.get(projectId)?.history.some(r => r.id === resultId)) return;
+  const detail = await c.grader.detail(projectId, resultId);
+  const updates: StepUpdate[] = [];
+  const errors: string[] = [];
+  for (const item of items as Array<{ task?: unknown; test?: unknown; step?: unknown }>) {
+    const { task, test } = item ?? {};
+    if (typeof task !== 'string' || typeof test !== 'string') continue;
+    const graded = detail.tasks.find(x => x.name === task);
+    if (!graded) continue;
+    const legacy = !graded.tests?.length;
+    const names = legacy ? [...undetailedTestNames(graded), graded.name] : graded.tests!.map(x => x.name);
+    if (!names.includes(test)) continue;
+    try {
+      updates.push({ task, test, legacy, step: item.step === null ? null : testStep(item.step, `${task} / ${test}`) });
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  try {
+    if (updates.length) await saveTestSteps(root, updates, t);
+    if (errors.length) c.toast('error', t('reproduce.saveErrors', { n: errors.length, first: errors[0] }));
+    else if (updates.length > 1) c.toast('info', t('reproduce.savedAll', { n: updates.length }));
+  } catch (e) {
+    c.toast('error', e instanceof Error ? e.message : String(e));
+  }
+  await pushRecipe(c, projectId, resultId);
+}
+
+/**
+ * Sends the Reproduce tab what we believe the grader ran for a result: the build, then per task
+ * the test steps with the grader's own verdicts. Nothing runs here.
+ */
+export async function pushRecipe(c: Controller, projectId: number, resultId: number, only?: Surface) {
+  if (!Number.isSafeInteger(resultId) || !c.grader.get(projectId)?.history.some(r => r.id === resultId)) return;
+  const project = c.projects.get(projectId);
+  try {
+    const detail = await c.grader.detail(projectId, resultId);
+    const root = project && await c.localRoot(project);
+    if (!root) {
+      c.post({ type: 'recipe', projectId, resultId, recipe: null, error: createT(config.language())('style.noLocalCopy') }, only);
+      return;
+    }
+    const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
+    const job = await planReproduction(root, detail, detail.tasks.map(x => x.name), plan);
+    c.post({ type: 'recipe', projectId, resultId, recipe: job, error: null }, only);
+  } catch (e) {
+    c.post({ type: 'recipe', projectId, resultId, recipe: null, error: e instanceof Error ? e.message : String(e) }, only);
+  }
+}
+
+/** Opens every recipe of a grader run, with the grader's verdicts and the last local run, as one JSON document. */
+export async function exportRecipes(c: Controller, projectId: number, resultId: number) {
+  if (!Number.isSafeInteger(resultId) || !c.grader.get(projectId)?.history.some(r => r.id === resultId)) return;
+  const project = c.projects.get(projectId);
+  const root = project && await c.localRoot(project);
+  if (!root) {
+    c.toast('warn', createT(config.language())('style.noLocalCopy'));
+    return;
+  }
+  try {
+    const detail = await c.grader.detail(projectId, resultId);
+    const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
+    const job = await planReproduction(root, detail, detail.tasks.map(x => x.name), plan);
+    const doc = await vscode.workspace.openTextDocument({
+      language: 'json',
+      content: JSON.stringify(recipeExport(project.name, detail, job, c.reproduction.get(projectId)), null, 2),
+    });
+    await vscode.window.showTextDocument(doc, { preview: false });
+  } catch (e) {
+    c.toast('error', e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -661,4 +741,103 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
   });
 
   await c.refreshCommitStates();
+}
+
+const subjectTexts = new Map<string, string>();
+
+/** Subject text for the Copilot prompt, kept in memory per subject document (a few at most). */
+async function subjectText(c: Controller, project: ProjectVM): Promise<string> {
+  const doc = await c.subject.functionsDocument(project);
+  if (!doc) return '';
+  const key = `${project.id}:${doc.name}`;
+  const known = subjectTexts.get(key);
+  if (known !== undefined) return known;
+  const text = await extractPdfText(doc.bytes);
+  subjectTexts.set(key, text);
+  if (subjectTexts.size > 4) subjectTexts.delete(subjectTexts.keys().next().value!);
+  return text;
+}
+
+/**
+ * Asks the user's Copilot to draft commands for the chosen tasks' tests that have no saved command
+ * (`all`: those that have one too, to compare with another model).
+ * The drafts go back to the Reproduce tab only: nothing is saved or run here.
+ */
+export async function suggestRecipe(
+  c: Controller,
+  projectId: number,
+  resultId: number,
+  tasks: string[],
+  skip: string[] = [],
+  fix: Array<{ task: string; test: string }> = [],
+  all = false,
+) {
+  if (
+    !Array.isArray(tasks) ||
+    !tasks.every(x => typeof x === 'string') ||
+    !Number.isSafeInteger(resultId) ||
+    !c.grader.get(projectId)?.history.some(r => r.id === resultId)
+  ) {
+    return;
+  }
+  const t = createT(config.language());
+  const reply = (suggestion: RecipeSuggestion | null, error: string | null, nothingLeft = false) =>
+    c.post({ type: 'recipeSuggestion', projectId, resultId, suggestion, error, ...(nothingLeft ? { nothingLeft } : {}) });
+  try {
+    const project = c.projects.get(projectId);
+    const root = project && await c.localRoot(project);
+    if (!project || !root) return reply(null, t('style.noLocalCopy'));
+    const detail = await c.grader.detail(projectId, resultId);
+    const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
+    const wanted = new Set(tasks);
+    const skipped = new Set(skip);
+    // Fixing: the saved recipes of these tests, with what they gave in the last local run.
+    const fixing = new Set(fix.map(x => `${x.task}\u0000${x.test}`));
+    const run = c.reproduction.get(projectId);
+    const ranHere = run?.resultId === resultId ? run : undefined;
+    // Old trace-format tasks count as one test named after the task. A step guessed from the
+    // repository is asked again like a missing one: such guesses rarely match the grader.
+    const job = await planReproduction(root, detail, detail.tasks.map(x => x.name), plan);
+    const tests = job.tasks
+      .filter(task => fixing.size || wanted.has(task.task))
+      .flatMap(task => task.tests
+        .filter(tc => fixing.size
+          ? fixing.has(`${task.task}\u0000${tc.name}`)
+          : (all || !tc.step?.command || tc.step.source === 'repository') && !skipped.has(`${task.task}\u0000${tc.name}`))
+        .map(tc => {
+          const graded = detail.tasks.find(x => x.name === task.task);
+          const gradedTest = graded?.tests?.find(x => x.name === tc.name);
+          const passed = gradedTest ? gradedTest.passed : graded?.status === 'passed';
+          const step = tc.step;
+          const local = ranHere?.tasks.find(x => x.task === task.task)?.tests.find(x => x.name === tc.name);
+          return {
+            task: task.task, name: tc.name, passed,
+            ...(!gradedTest && graded?.achievement ? { about: graded.achievement } : {}),
+            comment: gradedTest?.comment ?? (passed ? '' : tc.oracle.message || graded?.trace.slice(-300) || ''),
+            ...(fixing.size && step && local && !['pending', 'running', 'needsCommand', 'needsEnv', 'cancelled'].includes(local.status)
+              ? { previous: { step, exit: local.exitCode, stdout: local.stdout, stderr: local.stderr, timedOut: local.timedOut } }
+              : {}),
+          };
+        }));
+    if (!tests.length) return reply(null, t('copilot.nothing'), !all);
+
+    const make = plan.makefiles.find(m => m.directory === '.') ?? plan.makefiles[0];
+    const binary = make?.name
+      ?? c.subjectFunctions.get(c.functionScope(), projectId).makefile?.binary
+      ?? null;
+    const prompt = buildRecipePrompt({
+      binary,
+      targets: make?.targets ?? [],
+      tests,
+      subject: await subjectText(c, project).catch(() => ''),
+    });
+    const suggestion = await c.copilot.suggest(
+      prompt,
+      tests.map(x => ({ task: x.task, test: x.name })),
+      binary,
+    );
+    if (suggestion) reply(suggestion, null);
+  } catch (e) {
+    reply(null, e instanceof Error ? e.message : String(e));
+  }
 }

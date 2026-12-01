@@ -3,6 +3,7 @@ import type { GraderVM, TestResultDetail, TestTask } from '../../shared/types';
 import { compareResults } from '../../domain/graderComparison';
 import { dateTime, shortSha } from '../format';
 import { h, icon } from '../dom';
+import { openInReproduce } from './reproduce';
 import { collapsible } from '../sections';
 import { gut } from '../ui';
 import { compareInsights, reportInsights, taskInsights } from '../../domain/graderInsights';
@@ -93,7 +94,7 @@ export function renderComparison(ctx: Ctx, g: GraderVM): HTMLElement | null {
     if (triangulation?.transition === 'progress') row.firstElementChild!.append(h('span.label.success', t('analysis.progress')));
     row.append(h('div.task-body', renderTaskAnalysis(ctx, id, evidence, triangulation), renderInsights(ctx, id, delta, `comparison-task:${c.name}`, true, c.name), history(ctx, g, c.name),
       h('div.compare-traces', trace(ctx, a.detail, c.before), trace(ctx, b.detail, c.after)),
-      c.after?.status === 'failed' && h('button.btn', { onclick: () => ctx.post({ type: 'reproduce', projectId: id, resultId: b.detail!.id, task: c.name }) }, icon('debug-alt'), t('reproduce.run'))));
+      c.after?.status === 'failed' && h('button.btn.ghost', { onclick: () => openInReproduce(ctx, id, b.detail!.id, c.name) }, icon('debug-rerun'), t('reproduce.open'))));
     body.append(row);
   }
   body.append(h('p.muted.tiny', t('compare.scope')));

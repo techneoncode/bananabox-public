@@ -21,6 +21,9 @@ export const config = {
       ? v
       : 'ask';
   },
+  /** Shows "Suggest with Copilot" in the Reproduce tab (VS Code only); consent is still asked on use. */
+  copilotRecipes: (): boolean =>
+    cfg().get<boolean>('copilotRecipes') ?? true,
   confirmGraderRun: (): boolean =>
     cfg().get<boolean>('confirmGraderRun') ?? true,
   preflightStyle: (): boolean =>

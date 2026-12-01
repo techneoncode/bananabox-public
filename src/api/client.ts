@@ -439,15 +439,17 @@ export class EpitechClient {
   }
 
   async testResults(projectId: number): Promise<Json[]> {
-    const res = await this.request<{ results?: Json[] }>(
+    const res = await this.request<Json[] | { results?: Json[] }>(
       'GET',
       `/api/units/instances/projects/${projectId}/test-results`,
     );
-    return res?.results ?? [];
+    // MyEpitech answers with a bare array; older captures wrapped it in `results`.
+    return Array.isArray(res) ? res : res?.results ?? [];
   }
 
-  testResult(resultId: number | string): Promise<Json> {
-    return this.request('GET', `/api/students/test-results/${resultId}`);
+  /** One run's full report, addressed by project instance and run, as MyEpitech's own page reads it. */
+  testResult(projectId: number, resultId: number | string): Promise<Json> {
+    return this.request('GET', `/api/students/test-results/${projectId}/${resultId}`);
   }
 
   /**

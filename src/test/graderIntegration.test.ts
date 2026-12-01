@@ -81,10 +81,12 @@ test('only output inferred from log blocks ignores a final newline during local 
   const service = new ReproductionService(createT('en'));
   const root = await mkdtemp(join(tmpdir(), 'bb-grader-output-'));
   try {
-    const recipe = { command: ['printf', 'OK\n'], expectedStdout: 'OK' };
-    await service.run(1, root, 1, 'task', recipe);
-    assert.equal(service.get(1)?.status, 'failed');
-    await service.run(1, root, 1, 'task', { ...recipe, expectedFromLog: true });
-    assert.equal(service.get(1)?.status, 'passed');
+    const job = (expectedFromLog: boolean) => ({ resultId: 1, builds: [], buildAssumed: false, tasks: [{ task: 'task', tests: [
+      { name: 'task', step: { command: ['printf', 'OK\n'], expectedStdout: 'OK', expectedExitCode: 0, source: 'trace' as const }, oracle: { kind: 'other' as const, message: '' }, expectedFromLog },
+    ] }] });
+    await service.run(1, root, job(false));
+    assert.equal(service.get(1)?.tasks[0].tests[0].status, 'failed');
+    await service.run(1, root, job(true));
+    assert.equal(service.get(1)?.tasks[0].tests[0].status, 'passed');
   } finally { service.dispose(); await rm(root, { recursive: true, force: true }); }
 });

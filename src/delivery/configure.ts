@@ -3,9 +3,8 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { shellSplit } from '../codingStyle/shell';
-import { CONFIG_FILE, loadDeliveryConfig, saveDeliveryConfig } from './config';
-import { commandLabel } from './process';
-import type { DeliveryConfig } from '../shared/deliveryTypes';
+import { CONFIG_FILE, loadDeliveryConfig, privateConfigPath, saveDeliveryConfig } from './config';
+import type { DeliveryConfig, TestStep } from '../shared/deliveryTypes';
 import { tr } from '../util/text';
 
 export type Translate = (
@@ -20,20 +19,22 @@ const empty = (): DeliveryConfig => ({
   recipes: Object.create(null),
 });
 
+/** Shell operators a command must not contain: commands run without a shell, so these would be literal arguments. */
+export const SHELL_TOKENS = ['&&', '|', '||', ';', '>', '<', '>>'];
+
 const validate = (v: string): string | undefined => {
   if (!v.trim()) return undefined;
 
   const args = shellSplit(v);
-  return args.some((a) => ['&&', '|', '||', ';', '>', '<', '>>'].includes(a))
+  return args.some((a) => SHELL_TOKENS.includes(a))
     ? tr('Use a command with arguments, without pipes or redirections.')
     : undefined;
 };
 
-async function openConfigFile(root: string) {
+/** Opens the config to edit by hand: the private copy, or the repository's file when that one is broken. */
+async function openConfigFile(path: string) {
   await vscode.window.showTextDocument(
-    await vscode.workspace.openTextDocument(
-      vscode.Uri.file(join(root, CONFIG_FILE)),
-    ),
+    await vscode.workspace.openTextDocument(vscode.Uri.file(path)),
   );
 }
 
@@ -44,8 +45,9 @@ export async function configureChecks(
 ): Promise<boolean> {
   if (!vscode.workspace.isTrusted) throw new Error(t('delivery.trust'));
 
-  if (advanced && existsSync(join(root, CONFIG_FILE))) {
-    await openConfigFile(root);
+  const own = privateConfigPath(root);
+  if (advanced && existsSync(own)) {
+    await openConfigFile(own);
     return false;
   }
 
@@ -53,7 +55,7 @@ export async function configureChecks(
   try {
     config = await loadDeliveryConfig(root);
   } catch {
-    await openConfigFile(root);
+    await openConfigFile(existsSync(own) ? own : join(root, CONFIG_FILE));
     return false;
   }
 
@@ -95,38 +97,42 @@ export async function configureChecks(
     return true;
   }
 
-  if (!config) {
-    config = empty();
-    await saveDeliveryConfig(root, config);
-  }
-  await openConfigFile(root);
+  // The private copy starts from the repository's file, if any.
+  await saveDeliveryConfig(root, config ?? empty());
+  await openConfigFile(own);
   return false;
 }
 
-export async function configureRecipe(
-  root: string,
-  task: string,
-  t: Translate,
-): Promise<boolean> {
+/**
+ * One test command to save; `legacy`: the task has no per-test detail, so the older task-level
+ * recipe this step replaces is removed.
+ */
+export interface StepUpdate {
+  task: string;
+  test: string;
+  step: TestStep | null;
+  legacy: boolean;
+}
+
+/**
+ * Saves (or, with `null`, forgets) the commands believed to reproduce grader tests, in one write.
+ * Validation is the config's own: if any step is invalid, nothing is written.
+ */
+export async function saveTestSteps(root: string, updates: readonly StepUpdate[], t: Translate): Promise<void> {
   if (!vscode.workspace.isTrusted) throw new Error(t('delivery.trust'));
-
+  if (updates.some(u => u.step?.command?.some((a) => SHELL_TOKENS.includes(a)))) {
+    throw new Error(tr('Use a command with arguments, without pipes or redirections.'));
+  }
   const config = (await loadDeliveryConfig(root)) ?? empty();
-  const existing = config.recipes[task];
-  const input = await vscode.window.showInputBox({
-    title: t('reproduce.setup', { name: task }),
-    prompt: t('reproduce.commandPrompt'),
-    value: existing ? commandLabel(existing.command) : '',
-    placeHolder: './my_program argument',
-    validateInput: (v) =>
-      !v.trim() ? t('reproduce.commandRequired') : validate(v),
-  });
-  if (input === undefined) return false;
-
-  config.recipes[task] = {
-    ...existing,
-    command: shellSplit(input),
-    timeoutSeconds: existing?.timeoutSeconds ?? 30,
-  };
+  const all = { ...config.graderTests };
+  for (const { task, test, step, legacy } of updates) {
+    if (legacy) delete config.recipes[task];
+    const tests = { ...all[task] };
+    if (step) tests[test] = step;
+    else delete tests[test];
+    if (Object.keys(tests).length) all[task] = tests;
+    else delete all[task];
+  }
+  config.graderTests = all;
   await saveDeliveryConfig(root, config);
-  return true;
 }

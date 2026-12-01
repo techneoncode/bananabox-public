@@ -17,9 +17,11 @@ import type {
 import type {
   GuidedVM,
   ReadinessVM,
-  ReproductionVM,
+  ReproductionJob,
+  ReproductionRunVM,
   SubjectFunctionsVM,
 } from './deliveryTypes';
+import type { RecipeSuggestion } from '../domain/recipeSuggestion';
 import type { RemoteStatus } from '../domain/remotePolicy';
 import type { ApiActivitySnapshot } from '../domain/apiActivity';
 import type { GuardSnapshot } from '../api/requestGuard';
@@ -32,6 +34,7 @@ import type { Palette } from './palette';
 export type PanelTab =
   | 'overview'
   | 'grader'
+  | 'reproduce'
   | 'valgrind'
   | 'history'
   | 'subject'
@@ -80,6 +83,8 @@ export interface StateSnapshot {
   bananaTheme?: boolean;
   /** Setting bananabox.timeFormat; missing follows the language. */
   timeFormat?: '12h' | '24h';
+  /** "Suggest with Copilot" in the Reproduce tab: VS Code with Copilot installed only. */
+  copilot?: { available: boolean; model: string | null };
   /** The defense countdown is on (setting bananabox.defenseReminders, off by default). */
   defenseReminders?: boolean;
   /** Checks turned off on the Prepare page, per event (setting). */
@@ -154,8 +159,27 @@ export type HostMessage =
   | {
       type: 'reproduction';
       projectId: number;
-      reproduction: ReproductionVM | null;
+      reproduction: ReproductionRunVM | null;
     }
+  | {
+      /** What we believe the grader ran for a result (Reproduce tab). */
+      type: 'recipe';
+      projectId: number;
+      resultId: number;
+      recipe: ReproductionJob | null;
+      error: string | null;
+    }
+  | {
+      /** Copilot's draft commands; never saved or run until the user does. */
+      type: 'recipeSuggestion';
+      projectId: number;
+      resultId: number;
+      suggestion: RecipeSuggestion | null;
+      /** Every test asked about already has a command: the tab offers to ask anyway. */
+      nothingLeft?: boolean;
+      error: string | null;
+    }
+
   | { type: 'guided'; projectId: number; guided: GuidedVM | null }
   | { type: 'avatars'; avatars: Record<string, string | null> }
   | { type: 'toast'; level: 'info' | 'warn' | 'error'; text: string };
@@ -242,9 +266,42 @@ export type WebviewMessage =
       type: 'reproduce';
       projectId: number;
       resultId: number;
-      task: string;
-      configure?: boolean;
+      tasks: string[];
+      /** Unsaved drafts shown in the tab: run instead of the saved steps, validated by the host. */
+      drafts?: Array<{ task: string; test: string; step: unknown }>;
     }
+  | { type: 'loadRecipe'; projectId: number; resultId: number }
+  /** Opens every recipe of the run, the grader's verdicts and the last local result as one JSON document. */
+  | { type: 'exportRecipes'; projectId: number; resultId: number }
+  | {
+      type: 'saveRecipeStep';
+      projectId: number;
+      resultId: number;
+      task: string;
+      test: string;
+      /** A `TestStep`, validated by the host; `null` forgets the saved step. */
+      step: unknown;
+    }
+  | {
+      /** Several test commands at once ("Save all drafts"); each is validated by the host. */
+      type: 'saveRecipeSteps';
+      projectId: number;
+      resultId: number;
+      steps: Array<{ task: string; test: string; step: unknown }>;
+    }
+  | {
+      type: 'suggestRecipe';
+      projectId: number;
+      resultId: number;
+      tasks: string[];
+      /** Tests that already hold an unsaved draft, as `task\u0000test`: not asked again. */
+      skip?: string[];
+      /** Ask Copilot to correct these tests' saved recipes, given their last local result. */
+      fix?: Array<{ task: string; test: string }>;
+      /** Ask about tests that already have a saved command too ("Suggest anyway"). */
+      all?: boolean;
+    }
+  | { type: 'pickCopilotModel' }
   | { type: 'scanStyle'; projectId: number }
   | {
       type: 'openFile';

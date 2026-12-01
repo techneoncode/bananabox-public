@@ -5,11 +5,15 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as vscode from 'vscode';
 import { discoverPlan, inferRecipe, parseMakefile, traceCommands } from '../delivery/discovery';
+import { privateConfigPath } from '../delivery/config';
 import { ReadinessService } from '../services/readinessService';
 import { ReproductionService } from '../services/reproductionService';
 import { gitBytes } from '../git/commitData';
 import { createT } from '../shared/i18n';
-import type { TestTask, StyleScanVM } from '../shared/types';
+import type { TestResultDetail, TestTask, StyleScanVM } from '../shared/types';
+import { planReproduction } from '../delivery/reproducePlan';
+import { saveTestSteps } from '../delivery/configure';
+import { readFile } from 'node:fs/promises';
 Object.assign(vscode.workspace, { isTrusted: true, textDocuments: [] });
 const task = (name: string, trace = ''): TestTask => ({ name, trace, status: 'failed', count: 1, passed: 0, crashed: 0, mandatoryFailed: 0, steps: [] });
 async function fixture() {
@@ -55,13 +59,21 @@ test('known task tests and grader binary invocations are reproduced automaticall
     const plan = await discoverPlan(root);
     const command = await inferRecipe(root, task('01 - task01', '~/.> make && ./task01'), plan);
     assert.equal(command?.mode, 'tests'); assert.equal(command?.recipe.cwd, 'task01');
-    await reproduce.run(1, root, 1, '01 - task01', command!.recipe, undefined, command!.mode, true);
-    assert.equal(reproduce.get(1)?.status, 'passed');
+    const detail = { id: 1, tasks: [task('01 - task01', '~/.> make && ./task01')] } as unknown as TestResultDetail;
+    const job = await planReproduction(root, detail, ['01 - task01'], plan);
+    assert.equal(job.tasks[0].legacy, true); assert.equal(job.tasks[0].tests[0].step?.source, 'trace');
+    assert.equal(job.tasks[0].tests[0].step?.cwd, 'task01');
+    await reproduce.run(1, root, job);
+    assert.equal(reproduce.get(1)?.build?.status, 'ok');
+    assert.equal(reproduce.get(1)?.tasks[0].tests[0].status, 'passed');
     await writeFile(join(root, 'task02', 'Makefile'), 'all:\n\t@true\ntests_run:\n\t@printf "test completed\\n"\n');
     const newPlan = await discoverPlan(root);
     assert.deepEqual(newPlan.tests[0].command, ['make', '-C', 'task02', 'tests_run']);
     const inferred = await inferRecipe(root, task('02 - task02'), newPlan);
     assert.deepEqual(inferred?.recipe.command, ['make', '-C', 'task02', 'tests_run']);
+    // Grader per-test results without a trace: the repo test target is not this task, so ask instead.
+    const graded = { ...task('02 - task02'), tests: [{ name: 'test_g_flag', passed: false, crashed: true, skipped: false, mandatory: false, comment: 'Crashed - Timed out after 10s' }] };
+    assert.equal(await inferRecipe(root, graded, newPlan), null);
   } finally { reproduce.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -88,4 +100,61 @@ test('unrecognised grader shell commands are never executed, and ambiguous task 
     const inferred = await inferRecipe(root, task('01 - task01', '~/.> rm -rf .\n~/.> /bin/sh -c dangerous'), plan);
     assert.deepEqual(inferred?.recipe.command, ['make', '-C', 'task01']);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('per-test grader results take their commands from graderTests only; the rest stays "no command"', async () => {
+  const root = await fixture();
+  try {
+    await writeFile(join(root, '.bananabox.json'), JSON.stringify({ version: 1, graderTests: { '02 - User tests': {
+      test_basic_user4: { command: ['./task01', '-u', 'user4'], cwd: 'task01', source: 'copilot', expectedExitCode: 0 },
+    } } }));
+    const detail = { id: 7, tasks: [
+      { ...task('01 - Error handling'), status: 'passed', tests: [{ name: 'test_usage_h_arg', passed: true, crashed: false, skipped: false, mandatory: false, comment: 'PASSED' }] },
+      { ...task('02 - User tests'), tests: [
+        { name: 'test_basic_user4', passed: false, crashed: false, skipped: false, mandatory: false, comment: 'Test failure: Expected exit status 0, got 84.' },
+        { name: 'I AM root (test_root_user)', passed: false, crashed: true, skipped: false, mandatory: false, comment: 'Crashed - Timed out after 10s' },
+      ] },
+    ] } as unknown as TestResultDetail;
+    const plan = await discoverPlan(root, detail);
+    const job = await planReproduction(root, detail, ['02 - User tests', '01 - Error handling'], plan);
+    assert.deepEqual(job.tasks.map(x => x.task), ['01 - Error handling', '02 - User tests'], 'grader order, whatever the request order');
+    assert.equal(job.buildAssumed, true);
+    assert.equal(job.tasks[0].tests[0].step, null);
+    assert.equal(job.tasks[0].tests[0].oracle.kind, 'passed');
+    const [user4, root4] = job.tasks[1].tests;
+    assert.deepEqual(user4.step?.command, ['./task01', '-u', 'user4']);
+    assert.deepEqual(user4.oracle.observed, { exit: 84 });
+    assert.equal(root4.step, null); assert.equal(root4.oracle.kind, 'timeout');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a category without detail is one test per counted test, with no repository guess; saving never writes the repository', async () => {
+  const root = await fixture();
+  try {
+    const category = { ...task('Algorithm app. - Generating column'), status: 'passed' as const, count: 3, passed: 3 };
+    const plain = { id: 3, tasks: [category] } as unknown as TestResultDetail;
+    let job = await planReproduction(root, plain, [category.name], await discoverPlan(root, plain));
+    assert.deepEqual(job.tasks[0].tests.map(x => [x.name, x.step, x.oracle.kind]), [
+      ['Algorithm app. - Generating column (1/3)', null, 'passed'], ['Algorithm app. - Generating column (2/3)', null, 'passed'],
+      ['Algorithm app. - Generating column (3/3)', null, 'passed']], 'numbered, nothing guessed');
+    const guess = { ...category, count: 2, passed: 1, status: 'failed' as const };
+    const mixed = { id: 3, tasks: [guess] } as unknown as TestResultDetail;
+    job = await planReproduction(root, mixed, [guess.name], await discoverPlan(root, mixed));
+    assert.match(job.tasks[0].tests[0].oracle.message, /1 of its 2 tests passed/);
+
+    const repoFile = JSON.stringify({ version: 1, recipes: { '01 - task01': { command: ['make', '-C', 'task01'] } } });
+    await writeFile(join(root, '.bananabox.json'), repoFile);
+    const detail = { id: 3, tasks: [task('01 - task01')] } as unknown as TestResultDetail;
+    const step = { command: ['./task01', 'd'], source: 'copilot' as const, setup: [{ mkdir: 'd' }], expectedExitCode: 0 };
+    await saveTestSteps(root, [{ task: '01 - task01', test: '01 - task01', legacy: true, step }], createT('en'));
+    assert.equal(await readFile(join(root, '.bananabox.json'), 'utf8'), repoFile, 'repository untouched');
+    assert.ok(!privateConfigPath(root).startsWith(root), 'kept outside the repository');
+    const saved = JSON.parse(await readFile(privateConfigPath(root), 'utf8'));
+    assert.equal(saved.recipes?.['01 - task01'], undefined, 'the older task-level recipe is replaced');
+    assert.deepEqual(saved.graderTests['01 - task01']['01 - task01'].setup, [{ mkdir: 'd' }]);
+    job = await planReproduction(root, detail, ['01 - task01'], await discoverPlan(root, detail));
+    assert.equal(job.tasks[0].legacy, true);
+    assert.equal(job.tasks[0].tests[0].step?.source, 'copilot');
+    assert.deepEqual(job.tasks[0].tests[0].step?.setup, [{ mkdir: 'd' }]);
+  } finally { await rm(root, { recursive: true, force: true }); await rm(privateConfigPath(root), { force: true }); }
 });

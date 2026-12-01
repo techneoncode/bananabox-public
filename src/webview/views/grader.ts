@@ -3,7 +3,6 @@ import { graderGroupRestriction } from '../../domain/projects';
 import type { Ctx } from '../ctx';
 import type { GraderRun, GraderVM, ProjectVM } from '../../shared/types';
 import { relative } from '../format';
-import { renderReproduction } from './reproduction';
 import { renderReport } from './report';
 import { notice, waitBlock } from '../ui';
 
@@ -48,7 +47,6 @@ export function renderGrader(ctx: Ctx, p: ProjectVM): HTMLElement {
   const latest = g.history[g.history.length - 1];
   const selected = g.history.some(r => r.id === ctx.ui.selectedResult[p.id]) ? ctx.ui.selectedResult[p.id]! : latest?.id ?? null;
   const right = h('div.report-col',
-    renderReproduction(ctx, p.id),
     selected !== null ? renderReport(ctx, g, selected) : h('div.empty', icon('beaker'), h('p', h('strong', t('grader.noRuns'))), h('p.small', t('grader.firstRun'))));
   root.append(h('div.loop', left, right));
   return root;

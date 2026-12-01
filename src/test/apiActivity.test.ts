@@ -23,7 +23,7 @@ test('activity snapshots omit IDs, account details, credentials and query parame
     ['/api/units/instances/projects/3227/my-activities?login=user@example.org', '/api/units/instances/projects/{projectId}/my-activities'],
     ['/api/units/2026/G-CPE-100/STG-1/projects/3227/registrations/35569/ta', '/api/units/{year}/{unitCode}/{instanceCode}/projects/{projectId}/registrations/{registrationId}/ta'],
     ['/api/units/2026/G-CPE-100/STG-1/projects/3227', '/api/units/{year}/{unitCode}/{instanceCode}/projects/{projectId}'],
-    ['/api/students/test-results/9876', '/api/students/test-results/{resultId}'],
+    ['/api/students/test-results/3227/9876', '/api/students/test-results/{projectId}/{resultId}'],
     ['/api/units/instances/projects/3227/related-resources/files', '/api/units/instances/projects/{projectId}/related-resources/files'],
     ['/api/private/user@example.org/private-token?secret=yes', '/api/{other}'],
   ];

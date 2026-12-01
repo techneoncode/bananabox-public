@@ -36,6 +36,7 @@ import { CalendarService } from './services/calendarService';
 import { SubjectFunctions } from './services/subjectFunctions';
 import { extractPdfText } from './services/pdfText';
 import { ReproductionService } from './services/reproductionService';
+import { CopilotRecipes } from './services/copilotRecipes';
 import { GuidedDelivery } from './services/guidedDelivery';
 import { GraderCommand } from './services/graderCommand';
 import { remoteFeatures } from './services/remoteFeatures';
@@ -65,10 +66,15 @@ import {
   loadComparisonFiles,
   projectRules,
   pushDelivery,
+  pushRecipe,
+  exportRecipes,
   reproduce,
+  saveReproductionSteps,
+  suggestRecipe,
   showChanges,
   watchLocal,
 } from './handlers/delivery';
+import { setConfigStore } from './delivery/config';
 import { loadResult, refreshRemoteCommit, runGrader } from './handlers/grader';
 import { handleMessage, loadAvatars } from './handlers/messages';
 import {
@@ -148,6 +154,7 @@ export class Controller implements vscode.Disposable {
   readonly reproduction = new ReproductionService(
     key => createT(config.language())(key),
   );
+  readonly copilot: CopilotRecipes;
   readonly guided = new GuidedDelivery();
   readonly localWatchers = new Map<number, vscode.Disposable>();
   readonly deliveryRoots = new Map<number, string>();
@@ -192,6 +199,7 @@ export class Controller implements vscode.Disposable {
   constructor(readonly context: vscode.ExtensionContext) {
     this.functionRules = new FunctionRules(context.globalState);
     this.graderCommand = new GraderCommand(context.globalState);
+    this.copilot = new CopilotRecipes(context.globalState, () => createT(config.language()));
     this.auth = new AuthManager(context.secrets, {
       silentLogin: () => silentBrowserLogin(this),
       isEnabled: () => remoteFeatures.status.myApiActive,
@@ -255,6 +263,7 @@ export class Controller implements vscode.Disposable {
       context,
       () => config.language(),
     );
+    setConfigStore(join(context.globalStorageUri.fsPath, 'project-config'));
     this.avatars = new AvatarService(
       join(context.globalStorageUri.fsPath, 'avatars'),
       login => this.client.avatar(login),
@@ -307,6 +316,8 @@ export class Controller implements vscode.Disposable {
       ) ?? { dispose() {} },
       this.readiness,
       this.reproduction,
+      this.copilot,
+      this.copilot.onDidChange(() => this.schedulePush()),
       this.guided,
       this.statusItem,
       this.auth.onDidChange((a) => authChanged(this, a)),
@@ -406,6 +417,7 @@ export class Controller implements vscode.Disposable {
       palette: this.palette(),
       bananaTheme: config.bananaTheme(),
       timeFormat: config.timeFormat(),
+      copilot: { available: this.copilot.available(), model: this.copilot.modelName() },
       defenseReminders: config.defenseReminders(),
       disabledChecks: config.disabledChecks(),
     };
@@ -628,8 +640,24 @@ export class Controller implements vscode.Disposable {
     return loadComparisonFiles(this, surface, id, before, after);
   }
 
-  reproduce(projectId: number, resultId: number, task: string, edit: boolean) {
-    return reproduce(this, projectId, resultId, task, edit);
+  reproduce(projectId: number, resultId: number, tasks: string[], drafts: unknown[] = []) {
+    return reproduce(this, projectId, resultId, tasks, drafts);
+  }
+
+  pushRecipe(projectId: number, resultId: number, only?: Surface) {
+    return pushRecipe(this, projectId, resultId, only);
+  }
+
+  exportRecipes(projectId: number, resultId: number) {
+    return exportRecipes(this, projectId, resultId);
+  }
+
+  saveReproductionSteps(projectId: number, resultId: number, items: unknown) {
+    return saveReproductionSteps(this, projectId, resultId, items);
+  }
+
+  suggestRecipe(projectId: number, resultId: number, tasks: string[], skip: string[] = [], fix: Array<{ task: string; test: string }> = [], all = false) {
+    return suggestRecipe(this, projectId, resultId, tasks, skip, fix, all);
   }
 
   compareCommits(id: number, before: number, after: number) {

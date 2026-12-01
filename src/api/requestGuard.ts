@@ -79,7 +79,7 @@ export function cachePolicy(path: string): CachePolicy {
     return { ttl: 3 * M, floor: 20 * S };
   }
 
-  if (/^\/api\/students\/test-results\/[^/]+$/.test(route)) {
+  if (/^\/api\/students\/test-results\/\d+\/\d+$/.test(route)) {
     return { ttl: 24 * 60 * M, floor: 24 * 60 * M };
   }
 

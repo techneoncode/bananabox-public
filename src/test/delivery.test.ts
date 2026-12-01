@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm, symlink, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as vscode from 'vscode';
-import { parseDeliveryConfig, saveDeliveryConfig } from '../delivery/config';
+import { parseDeliveryConfig, privateConfigPath, saveDeliveryConfig } from '../delivery/config';
 import { executeLocal } from '../delivery/process';
 import { changes, snapshot, safeProjectPath } from '../delivery/git';
 import { findForbiddenFunctions } from '../domain/forbiddenFunctions';
@@ -16,7 +16,8 @@ import { GuidedDelivery } from '../services/guidedDelivery';
 import { gitBytes } from '../git/commitData';
 import { createT } from '../shared/i18n';
 import type { TestResultDetail, TestTask, StyleScanVM } from '../shared/types';
-import type { DeliveryConfig } from '../shared/deliveryTypes';
+import type { DeliveryConfig, JobTest, LocalCommand, ReproductionJob, TestStep } from '../shared/deliveryTypes';
+import { parseTestComment } from '../domain/graderComment';
 
 Object.assign(vscode.workspace, { isTrusted: true, textDocuments: [] });
 const t = createT('en');
@@ -114,7 +115,7 @@ test('readiness never reports an unconfigured or interrupted check as ready', as
   const root = await repository();
   const service = new ReadinessService(async id => style(id), t);
   try {
-    await rm(join(root, '.bananabox.json'));
+    await rm(privateConfigPath(root));
     const unknown = await service.check(1, root);
     assert.equal(unknown?.configured, false);
     assert.equal(unknown?.checks.find(c => c.id === 'build')?.status, 'unknown');
@@ -126,22 +127,52 @@ test('readiness never reports an unconfigured or interrupted check as ready', as
   } finally { service.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
-test('reproduction compares exact stdout and exit code, and stops when build fails', async () => {
+test('reproduction builds once, judges each grader test, and stops when the build fails', async () => {
   const root = await mkdtemp(join(tmpdir(), 'bb-reproduce-'));
   const service = new ReproductionService(t);
+  const oracle = { kind: 'other' as const, message: '' };
+  const step = (code: string, extra: Partial<TestStep> = {}): TestStep => ({ ...command(code), source: 'manual', ...extra });
+  const job = (tests: JobTest[], builds: LocalCommand[] = []): ReproductionJob => ({ resultId: 2, builds, buildAssumed: false, tasks: [{ task: 'task', tests }] });
   try {
-    const recipe = { ...command('require("fs").writeSync(1, "answer\\n")'), expectedStdout: 'answer\n' };
-    await service.run(1, root, 2, 'task', recipe); assert.equal(service.get(1)?.status, 'passed');
-    await service.run(1, root, 2, 'task', { ...recipe, expectedStdout: 'other\n' }); assert.equal(service.get(1)?.status, 'failed');
-    await service.run(1, root, 2, 'task', recipe, command('require("fs").writeSync(2, "build error"); process.exit(1)'));
-    assert.equal(service.get(1)?.status, 'error'); assert.match(service.get(1)?.stderr ?? '', /build error/);
+    const answer = 'require("fs").writeSync(1, "answer\\n")';
+    await service.run(1, root, job([
+      { name: 'same', step: step(answer, { expectedStdout: 'answer\n' }), oracle },
+      { name: 'other', step: step(answer, { expectedStdout: 'other\n' }), oracle },
+      { name: 'unknown', step: null, oracle },
+    ], [command('require("fs").writeSync(1, "built")')]));
+    const run = service.get(1)!;
+    assert.equal(run.status, 'done'); assert.equal(run.build?.status, 'ok'); assert.match(run.build?.stdout ?? '', /built/);
+    assert.deepEqual(run.tasks[0].tests.map(x => x.status), ['passed', 'failed', 'needsCommand']);
+    await service.run(1, root, job([{ name: 'same', step: step(answer), oracle }], [command('require("fs").writeSync(2, "build error"); process.exit(1)')]));
+    assert.equal(service.get(1)?.status, 'error'); assert.match(service.get(1)?.build?.stderr ?? '', /build error/);
+    assert.equal(service.get(1)?.tasks[0].tests[0].status, 'cancelled');
+  } finally { service.dispose(); await rm(root, { recursive: true, force: true }); }
+});
+
+test('a grader test is reproduced when the local exit code and output match what the grader saw', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'bb-reproduce-oracle-'));
+  const service = new ReproductionService(t);
+  // As in the my_sudo HAR: the tester's Epilog shows the student binary exited 84 with this stderr.
+  const oracle = parseTestComment("Test failure: The output must match the regular expression 'OK\n$', but it was 'KO: Command not executed.\nSTUDENT_BINARY_STDOUT_OUTPUT:\n\nSTUDENT_BINARY_STDERR_OUTPUT:\nuser4 is not in the sudoers file.\nSTUDENT_BINARY_EXITVALUE: 84\n'");
+  const run = (code: string, expectedExitCode?: number) => service.run(1, root, { resultId: 2, builds: [], buildAssumed: false, tasks: [{ task: '02 - User tests', tests: [
+    { name: 'test_basic_user4', step: { ...command(code), source: 'manual', ...(expectedExitCode === undefined ? {} : { expectedExitCode }) }, oracle },
+  ] }] });
+  try {
+    await run('process.stderr.write("user4 is not in the sudoers file.\\n"); process.exit(84)', 0);
+    let x = service.get(1)!.tasks[0].tests[0];
+    assert.equal(x.exitCode, 84); assert.equal(x.reproduced, true); assert.equal(x.passes, false); assert.equal(x.status, 'failed');
+    await run('process.exit(0)', 0);
+    x = service.get(1)!.tasks[0].tests[0];
+    assert.equal(x.reproduced, false); assert.equal(x.passes, true); assert.equal(x.status, 'passed');
+    await run('process.exit(0)');
+    assert.equal(service.get(1)!.tasks[0].tests[0].status, 'ran', 'no expected exit code: nothing to judge "passes" against');
   } finally { service.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
 test('allowed functions: every call outside the list fails the check, without a configuration file; edits invalidate old results', async () => {
   const root = await repository(), service = new ReadinessService(async id => style(id), t);
   try {
-    await rm(join(root, '.bananabox.json'));
+    await rm(privateConfigPath(root));
     await writeFile(join(root, 'main.c'), 'static int g(void) { return 0; }\nvoid f(void) { printf("write()"); write(1, "x", 1); g(); }\n');
     const vm = await service.check(1, root, undefined, undefined, ['write']);
     assert.equal(vm?.configured, false);
@@ -149,6 +180,7 @@ test('allowed functions: every call outside the list fails the check, without a 
     assert.deepEqual(vm?.checks.find(c => c.id === 'functions')?.files?.map(f => f.message), ['printf']);
     assert.deepEqual(vm?.disallowed, ['printf']);
     await assert.rejects(readFile(join(root, '.bananabox.json')));
+    await assert.rejects(readFile(privateConfigPath(root)), 'checking never writes a config');
     service.invalidateFunctions(1);
     assert.equal(service.get(1)?.stale, true);
     assert.equal(service.get(1)?.checks.find(c => c.id === 'functions')?.status, 'unknown');
@@ -188,4 +220,20 @@ test('readiness reports valgrind as unknown unless the saved command ran', async
       service.dispose();
     }
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a test printing megabytes is judged on its exit code and shows only the start of its output', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'bb-reproduce-big-'));
+  const service = new ReproductionService(t);
+  const big = 'process.stdout.write("x".repeat(2 * 1024 * 1024))';
+  try {
+    await service.run(1, root, { resultId: 2, builds: [], buildAssumed: false, tasks: [{ task: 'Optimization', tests: [
+      { name: 'board', step: { ...command(big), source: 'copilot', expectedExitCode: 0 }, oracle: { kind: 'passed', message: 'PASSED' } },
+      { name: 'exact', step: { ...command(big), source: 'manual', expectedStdout: 'short' }, oracle: { kind: 'other', message: '' } },
+    ] }] });
+    const [board, exact] = service.get(1)!.tasks[0].tests;
+    assert.equal(board.status, 'passed'); assert.equal(board.error, null);
+    assert.equal(board.outputCut, true); assert.equal(board.stdout.length, 64 * 1024);
+    assert.equal(exact.status, 'failed', 'a short expected output still differs from a cut long one');
+  } finally { service.dispose(); await rm(root, { recursive: true, force: true }); }
 });

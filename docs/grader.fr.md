@@ -40,7 +40,7 @@ Sur une tâche en échec, **Reproduire localement** utilise en priorité une rec
 
 ## Ajuster uniquement si nécessaire
 
-**Ajuster la détection** ouvre un fichier `.bananabox.json` dans ton projet. Tu peux préciser un cas particulier ; les autres commandes continuent d’être détectées automatiquement. Les tableaux `command` contiennent le programme puis ses arguments, sans syntaxe shell. `cwd` est relatif au dépôt et le délai est compris entre 1 et 300 secondes.
+**Ajuster la détection** ouvre la configuration du projet, que Bananabox garde dans son propre stockage, hors du dépôt : rien à ajouter au `.gitignore`. Un `.bananabox.json` déjà présent dans le dépôt est lu et sert de point de départ, mais n’est jamais modifié. Tu peux préciser un cas particulier ; les autres commandes continuent d’être détectées automatiquement. Les tableaux `command` contiennent le programme puis ses arguments, sans syntaxe shell. `cwd` est relatif au dépôt et le délai est compris entre 1 et 300 secondes.
 
 Exemple avec une commande de tests spécifique et une recette associée au nom exact d’une tâche du grader :
 

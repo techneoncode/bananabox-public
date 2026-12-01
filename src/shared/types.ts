@@ -117,8 +117,22 @@ export interface TraceStep {
   lines: string[];
 }
 
+/** One test of a skill, as MyEpitech's detail endpoint lists it (`FullSkillReport.tests`). */
+export interface TestCase {
+  name: string;
+  passed: boolean;
+  crashed: boolean;
+  skipped: boolean;
+  mandatory: boolean;
+  comment: string;
+}
+
 export interface TestTask {
   name: string;
+  /** Title of the achievement the category unlocks ("One-column boards (generator)"): the only description of a category the grader does not detail. */
+  achievement?: string;
+  /** Per-test results in grader order; absent when the API only gave counts. */
+  tests?: TestCase[];
   status: 'passed' | 'failed' | 'unknown';
   count: number;
   passed: number;

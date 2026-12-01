@@ -118,6 +118,10 @@ function work(ctx: Ctx, p: ProjectVM): HTMLElement {
       detail: h('span', latest?.total ? count(ctx, 'app.project.testsCount', latest.total, { passed: latest.passed, total: latest.total }) : lastRun, ...commitWarnings(ctx, p, latest?.commit ?? null)),
       meta: latest?.score != null ? h('span.ps-score.num', `${latest.score}%`) : null,
     }),
+    latest && listRow({
+      icon: 'debug-rerun', label: t('tab.reproduce'), onclick: go(ctx, 'reproduce'),
+      detail: t('reproduce.rowDetail'),
+    }),
     listRow({
       icon: 'checklist', tone: VERDICT_TONE[verdict] ?? '', label: t('tab.prepare'), onclick: go(ctx, 'prepare'),
       detail: [t(`sb.verdict.${verdict}`), failing ? count(ctx, 'app.project.toFix', failing) : null].filter(Boolean).join(' · '),

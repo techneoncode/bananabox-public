@@ -39,6 +39,21 @@ test('grader task output is attached to the matching skill', () => {
   assert.equal(detail.tasks[1].status, 'failed');
   assert.match(detail.tasks[1].trace, /# KO/);
 });
+test('grader keeps per-test results of a FullSkillReport in grader order', () => {
+  // Shape of /api/students/test-results/{projectId}/{resultId} (tas_list.har), where poolTrace is null.
+  const detail = normalizeDetail({ poolTrace: null, skills: [{ FullSkillReport: { name: '02 - User tests', tests: [
+    { name: 'I AM root (test_root_user)', passed: false, crashed: true, skipped: false, mandatory: false, comment: 'Crashed - Timed out after 10s' },
+    { name: 'test_basic_user1', passed: true, crashed: false, skipped: false, mandatory: false, comment: 'PASSED' },
+  ] } }] }, 7);
+  const task = detail.tasks[0];
+  assert.equal(task.count, 2);
+  assert.equal(task.crashed, 1);
+  assert.deepEqual(task.tests?.map(c => [c.name, c.passed, c.crashed, c.comment]), [
+    ['I AM root (test_root_user)', false, true, 'Crashed - Timed out after 10s'],
+    ['test_basic_user1', true, false, 'PASSED'],
+  ]);
+  assert.equal(normalizeDetail({ skills: [{ BreakdownSkillReport: { name: 'x', breakdown: { count: 1, passed: 1 } } }] }).tasks[0].tests, undefined);
+});
 test('token handling accepts Bearer input and never requires a JWT', () => {
   assert.equal(cleanToken(' Bearer abcdef '), 'abcdef');
   assert.equal(inspectToken('opaque-token').expiresAt, null);
