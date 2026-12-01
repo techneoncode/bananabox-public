@@ -6,6 +6,7 @@ import type { ProjectVM } from '../../shared/types';
 import { dateTime } from '../format';
 import { renderGrader } from './grader';
 import { renderReproduce } from './reproduce';
+import { renderDefense } from './defense';
 import { renderHistory } from './history';
 import { renderMarkdown } from './markdown';
 import { statusBadge } from './list';
@@ -42,6 +43,7 @@ export function renderProject(ctx: Ctx, p: ProjectVM): HTMLElement {
     { id: 'history', label: t('tab.history'), count: runs },
     { id: 'subject', label: t('tab.subject') },
     { id: 'activities', label: t('tab.activities'), count: ctx.activities.get(p.id)?.length ?? 0 },
+    { id: 'defense', label: t('tab.defense') },
     { id: 'details', label: t('tab.details') },
   ], tab, id => { ui.tab = id; ctx.rerender(); }, t('tab.label')));
   root.append(enterPart(h('div.tab-body', { role: 'tabpanel', 'aria-label': t(`tab.${tab}`) }, tabBody(ctx, p, tab)), `tab-${p.id}`, tab));
@@ -75,13 +77,13 @@ function separateNotice(ctx: Ctx, p: ProjectVM): HTMLElement | null {
     h('button.btn.small', { onclick: () => ctx.post({ type: 'openExternal', url: 'https://teams.microsoft.com/' }) }, icon('link-external'), ctx.t('group.requestSeparate')));
 }
 
-/** The body of one project page (grader, reproduce, prepare, valgrind, history, activities, subject, details). */
+/** The body of one project page (grader, reproduce, prepare, valgrind, history, activities, subject, defense, details). */
 export function tabBody(ctx: Ctx, p: ProjectVM, tab: Tab): HTMLElement {
   if (tab === 'subject' && !ctx.subjects.has(p.id)) {
     ctx.subjects.set(p.id, { status: 'loading' });
     ctx.post({ type: 'loadSubject', projectId: p.id });
   }
-  return tab === 'grader' ? renderGrader(ctx, p) : tab === 'reproduce' ? renderReproduce(ctx, p) : tab === 'prepare' ? renderPrepare(ctx, p) : tab === 'valgrind' ? renderValgrind(ctx, p) : tab === 'history' ? renderHistory(ctx, p) : tab === 'activities' ? renderActivities(ctx, p) : tab === 'subject' ? renderSubject(ctx, p) : overview(ctx, p);
+  return tab === 'grader' ? renderGrader(ctx, p) : tab === 'reproduce' ? renderReproduce(ctx, p) : tab === 'prepare' ? renderPrepare(ctx, p) : tab === 'valgrind' ? renderValgrind(ctx, p) : tab === 'history' ? renderHistory(ctx, p) : tab === 'activities' ? renderActivities(ctx, p) : tab === 'subject' ? renderSubject(ctx, p) : tab === 'defense' ? renderDefense(ctx, p) : overview(ctx, p);
 }
 
 /** Project panel header: breadcrumb, clone/intranet actions and the overflow menu. */

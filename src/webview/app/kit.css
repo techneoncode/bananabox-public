@@ -30,6 +30,10 @@
 .lg { display: grid; gap: 6px; }
 .lg + .lg { margin-top: 20px; }
 .lg-title { padding: 0 4px; color: var(--fg-2); font-family: var(--sans); font-size: var(--t-sm); font-weight: 600; }
+.lg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lg-action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: var(--banana-wash); color: var(--banana-ink); font: inherit; font-size: var(--t-sm); font-weight: 600; cursor: pointer; }
+.lg-action:hover { filter: brightness(1.08); }
+.lg-action:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
 .lg-body { display: grid; border-radius: var(--r-card); background: var(--layer-1); box-shadow: inset 0 0 0 1px var(--line-soft); overflow: hidden; }
 .lr { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--row); padding: 8px 12px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left; }
 button.lr { cursor: pointer; }

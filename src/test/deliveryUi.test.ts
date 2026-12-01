@@ -9,6 +9,7 @@ import { renderActivities } from '../webview/views/activities';
 import { renderList } from '../webview/views/list';
 import { renderGrader } from '../webview/views/grader';
 import { renderValgrind } from '../webview/views/valgrind';
+import { renderDefense } from '../webview/views/defense';
 import { createT } from '../shared/i18n';
 import type { Ctx } from '../webview/ctx';
 import type { ProjectVM, GraderVM, TestResultDetail, TestResultSummary } from '../shared/types';
@@ -373,18 +374,22 @@ test('Reproduce tab lists grader tasks in order, runs one task or all, and offer
 
   root.all('button').find(b => b.textContent.includes('Lancer en local'))!.click();
   assert.deepEqual(messages.at(-1), { type: 'reproduce', projectId: 1, resultId: 3, tasks: ['01 - Error handling', '02 - User tests', '03 - Legacy'] }, 'all tasks by default');
+  assert.equal(ctx.ui.reproduce![1].view, 'results', 'Run opens the results');
+  ctx.ui.reproduce![1].view = 'recipes';
   root.all('button').find(b => b.textContent.includes('Cette tâche'))!.click();
   ctx.ui.stepDrafts = { [draftKey(3, '02 - User tests', 'I AM root (test_root_user)')]: { command: './my_sudo id', stdin: '', expectedExit: '0', expectedStdout: '', setup: null, source: 'copilot' } };
   root = renderReproduce(ctx, project) as unknown as DomElement;
   root.all('button').find(b => b.textContent.includes('Lancer en local'))!.click();
   assert.deepEqual(messages.at(-1), { type: 'reproduce', projectId: 1, resultId: 3, tasks: ['02 - User tests'], drafts: [
     { task: '02 - User tests', test: 'I AM root (test_root_user)', step: { command: ['./my_sudo', 'id'], source: 'copilot', expectedExitCode: 0 } }] }, 'unsaved drafts run as shown');
+  ctx.ui.reproduce![1].view = 'recipes';
   ctx.ui.stepDrafts = {};
   root.all('button').find(b => b.textContent.includes('Toutes les tâches'))!.click();
   ctx.state.copilot = { available: true, model: 'GPT Mini' };
   root = renderReproduce(ctx, project) as unknown as DomElement;
   root.all('button').find(b => b.textContent.includes('Lancer en local'))!.click();
   assert.deepEqual(messages.at(-1), { type: 'reproduce', projectId: 1, resultId: 3, tasks: ['01 - Error handling', '02 - User tests', '03 - Legacy'] });
+  ctx.ui.reproduce![1].view = 'recipes';
   assert.match(root.textContent, /Modèle : GPT Mini/);
   root.all('button').find(b => b.textContent.includes('Suggérer avec Copilot'))!.click();
   assert.deepEqual(messages.at(-1), { type: 'suggestRecipe', projectId: 1, resultId: 3, tasks: ['01 - Error handling', '02 - User tests', '03 - Legacy'] });
@@ -433,9 +438,19 @@ test('Reproduce tab: drafts are saved all at once, the scenario shows the folder
   ctx.reproductions.set(1, { projectId: 1, resultId: 3, status: 'done', build: null, error: null, tasks: [{ task: '01 - options', tests: [
     run('Accept -a after the directory path', 'passed', 0), run('No permission', 'failed', 1)] }] });
   root = renderReproduce(ctx, project) as unknown as DomElement;
-  assert.match(root.textContent, /Résultats/); assert.match(root.textContent, /1 réussi/); assert.match(root.textContent, /1 échoue/);
+  assert.doesNotMatch(root.textContent, /1 réussi/, 'results are not on the recipes view');
+  root.all('button').find(b => b.attrs.role === 'tab' && b.textContent.includes('Résultats'))!.click();
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  assert.match(root.textContent, /1 réussi/); assert.match(root.textContent, /1 échoue/);
+  assert.doesNotMatch(root.textContent, /Comment on le rejoue/, 'no recipe on the results view');
   root.all('button').find(b => b.textContent.includes('No permission') && b.className.includes('repro-result-row'))!.click();
-  assert.equal(ctx.ui.reproduce![1].test, 'No permission', 'a result row opens its test');
+  assert.equal(ctx.ui.reproduce![1].open, '01 - options\u0000No permission', 'a result row unfolds its outcome');
+  root = renderReproduce(ctx, project) as unknown as DomElement;
+  assert.match(root.textContent, /Sur votre machine/);
+  root.all('button').find(b => b.textContent.includes('Ouvrir sa recette'))!.click();
+  assert.equal(ctx.ui.reproduce![1].view, 'recipes');
+  assert.equal(ctx.ui.reproduce![1].test, 'No permission', 'and its recipe is one click away');
+  ctx.ui.reproduce![1].view = 'results';
 
   ctx.state.copilot = { available: true, model: 'GPT Mini' };
   ctx.reproductions.set(1, { projectId: 1, resultId: 3, status: 'done', build: null, error: null, tasks: [{ task: '01 - options', tests: [
@@ -689,7 +704,7 @@ test('Activities has its own category, with no sessions disclosure left in the m
   assert.match(root.textContent, /Non annoncé/);
   assert.doesNotMatch(root.textContent, /estimée/);
   const nav = root.all('div').find(n => n.className.includes('tabs'))!;
-  assert.deepEqual(nav.all('button').map(b => b.textContent.trim()), ['Grader', 'Reproduire', 'Préparer', 'Valgrind', 'Historique', 'Sujet', 'Activités', 'Détails']);
+  assert.deepEqual(nav.all('button').map(b => b.textContent.trim()), ['Grader', 'Reproduire', 'Préparer', 'Valgrind', 'Historique', 'Sujet', 'Activités', 'Soutenance', 'Détails']);
   nav.all('button')[6].click();
   assert.equal(ctx.ui.tab, 'activities');
   root = renderProject(ctx, project) as unknown as DomElement;
@@ -852,4 +867,64 @@ test('Valgrind tab: checks on the left, the selected one on the right, errors an
 
   ctx.state.currentProjectId = null;
   assert.match((renderValgrind(ctx, project) as unknown as DomElement).textContent, /vérifier sa mémoire/);
+});
+
+test('Defense page loads once, prepares, saves answers, grades only what changed and shows verdicts', () => {
+  const { ctx, project, messages } = context();
+  ctx.state.copilot = { available: false, model: 'GPT Mini', ready: true };
+  let root = renderDefense(ctx, project) as unknown as DomElement;
+  assert.deepEqual(messages, [{ type: 'loadDefense', projectId: 1 }]);
+  renderDefense(ctx, project);
+  assert.equal(messages.length, 1, 'asked once');
+
+  const state = ctx.defense!.get(1)!;
+  state.loading = false;
+  root = renderDefense(ctx, project) as unknown as DomElement;
+  root.all('button').find(b => b.textContent.includes('Préparer ma soutenance'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'prepareDefense', projectId: 1, lang: 'fr' }, 'the extension language by default');
+  state.busy = null;
+  root = renderDefense(ctx, project) as unknown as DomElement;
+  root.all('button').find(b => b.textContent.trim() === 'English')!.click();
+  root = renderDefense(ctx, project) as unknown as DomElement;
+  root.all('button').find(b => b.textContent.includes('Préparer ma soutenance'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'prepareDefense', projectId: 1, lang: 'en' }, 'questions in English with a French extension');
+  state.lang = undefined;
+
+  state.busy = null;
+  state.prep = {
+    questions: [
+      { id: 1, kind: 'flow', file: 'src/main.c', fn: 'main', line: 15, text: 'Explique ton main', key: 'vérifie ac' },
+      { id: 2, kind: 'change', file: null, fn: null, line: null, text: 'Ajouter %k ?' },
+    ],
+    answers: { 1: 'il vérifie ac' }, grades: { 1: { score: 2, feedback: 'Bien.', answer: 'il vérifie ac' } }, model: 'GPT Mini', createdAt: 1, lang: 'fr',
+  };
+  root = renderDefense(ctx, project) as unknown as DomElement;
+  assert.match(root.textContent, /Correction de Copilot\s+Solide\s+Bien\./);
+  assert.doesNotMatch(root.textContent, /autre langue/, 'same language: no switch offered');
+  assert.match(root.textContent, /L’enseignant attend :\s+vérifie ac/);
+  const check = () => root.all('button').find(b => b.textContent.includes('Vérifier mes réponses'))!;
+  assert.equal(check().attrs.disabled, '', 'nothing new to check');
+
+  root.all('button').find(b => b.textContent.includes('src/main.c'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'openFile', projectId: 1, file: 'src/main.c', line: 15, column: 1 });
+
+  const box = root.all('textarea')[1];
+  box.events.input({ target: { value: 'une entrée dans FLAGS' } });
+  box.events.change({ target: { value: 'une entrée dans FLAGS' } });
+  assert.deepEqual(messages.at(-1), { type: 'saveDefenseAnswer', projectId: 1, id: 2, answer: 'une entrée dans FLAGS' });
+
+  root = renderDefense(ctx, project) as unknown as DomElement;
+  check().click();
+  assert.deepEqual(messages.at(-1), { type: 'checkDefense', projectId: 1, answers: [{ id: 2, answer: 'une entrée dans FLAGS' }] });
+
+  state.busy = null;
+  state.lang = 'en';
+  root = renderDefense(ctx, project) as unknown as DomElement;
+  root.all('button').find(b => b.textContent.includes('Nouvelles questions en English'))!.click();
+  root = renderDefense(ctx, project) as unknown as DomElement;
+  const top = root.childNodes.findIndex(n => n.textContent.includes('Remplacer'));
+  const list = root.childNodes.findIndex(n => n instanceof DomElement && n.tagName === 'ol');
+  assert.ok(top >= 0 && top < list, 'the confirmation shows where it was asked, above the questions');
+  root.all('button').find(b => b.textContent.includes('Remplacer'))!.click();
+  assert.deepEqual(messages.at(-1), { type: 'prepareDefense', projectId: 1, lang: 'en' }, 'new questions in the chosen language');
 });

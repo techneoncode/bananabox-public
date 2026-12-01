@@ -13,6 +13,16 @@ const CACHE_SIZE = 20;
 const MAX_ANSWER = 64 * 1024;
 const COPILOT_EXTENSIONS = ['GitHub.copilot-chat', 'GitHub.copilot'];
 
+export interface AskOptions<T> {
+  /** The consent dialog's message, once the model and the request's size are known. */
+  confirm: (model: string, tokens: number) => string;
+  detail: string;
+  justification: string;
+  /** Throws when the answer is unusable; such an answer is not cached. */
+  parse: (text: string) => T;
+}
+export interface CopilotAnswer<T> { value: T; model: string; tokens: number; cached: boolean }
+
 interface SavedModel { id: string; name: string }
 interface CacheEntry { key: string; text: string; tokens: number; model: string }
 
@@ -56,9 +66,12 @@ export class CopilotRecipes implements vscode.Disposable {
 
   /** Whether to offer the button. Never calls `selectChatModels`: that may open a consent dialog. */
   available(): boolean {
-    return !!languageModels()
-      && config.copilotRecipes()
-      && COPILOT_EXTENSIONS.some(id => !!vscode.extensions.getExtension(id));
+    return this.ready() && config.copilotRecipes();
+  }
+
+  /** Copilot is installed and usable, whatever the Reproduce tab's setting. */
+  ready(): boolean {
+    return !!languageModels() && COPILOT_EXTENSIONS.some(id => !!vscode.extensions.getExtension(id));
   }
 
   modelName(): string | null {
@@ -111,8 +124,25 @@ export class CopilotRecipes implements vscode.Disposable {
     requested: ReadonlyArray<{ task: string; test: string }>,
     binary: string | null,
   ): Promise<RecipeSuggestion | null> {
+    if (!this.available()) throw new Error(this.t()('copilot.unavailable'));
+    const t = this.t();
+    const answer = await this.ask([prompt], {
+      confirm: (model, tokens) => t('copilot.confirm', { model, tokens, tests: requested.length }),
+      detail: t('copilot.confirmDetail'),
+      justification: t('copilot.justification'),
+      parse: text => parseSuggestion(text, requested, binary),
+    });
+    return answer && { ...answer.value, model: answer.model, tokens: answer.tokens, cached: answer.cached };
+  }
+
+  /**
+   * Shows one request, sends it if the user agrees and returns the parsed answer, cached by prompt.
+   * `prompts` are candidates, best first: the first that fits the model's input window is used.
+   * `null`: the user cancelled, nothing was sent.
+   */
+  async ask<T>(prompts: readonly string[], o: AskOptions<T>): Promise<CopilotAnswer<T> | null> {
     const api = languageModels();
-    if (!api || !this.available()) throw new Error(this.t()('copilot.unavailable'));
+    if (!api || !this.ready()) throw new Error(this.t()('copilot.unavailable'));
     if (this.busy) return null;
     this.busy = true;
     try {
@@ -120,24 +150,29 @@ export class CopilotRecipes implements vscode.Disposable {
       if (!model) return null;
       const t = this.t();
 
-      const key = createHash('sha256').update(`${model.id}\u0000${prompt}`).digest('hex');
       const cache = this.memento.get<CacheEntry[]>(CACHE_KEY) ?? [];
-      const hit = cache.find(e => e.key === key);
-      if (hit) {
-        await this.memento.update(CACHE_KEY, [hit, ...cache.filter(e => e !== hit)]);
-        return { ...parseSuggestion(hit.text, requested, binary), model: hit.model, tokens: hit.tokens, cached: true };
+      let prompt = '', key = '', tokens = 0;
+      let message: vscode.LanguageModelChatMessage | null = null;
+      for (const candidate of prompts) {
+        prompt = candidate;
+        key = createHash('sha256').update(`${model.id}\u0000${prompt}`).digest('hex');
+        const hit = cache.find(e => e.key === key);
+        if (hit) {
+          await this.memento.update(CACHE_KEY, [hit, ...cache.filter(e => e !== hit)]);
+          return { value: o.parse(hit.text), model: hit.model, tokens: hit.tokens, cached: true };
+        }
+        const m = api.Message.User(prompt);
+        tokens = await model.countTokens(m);
+        if (tokens <= model.maxInputTokens) { message = m; break; }
       }
-
-      const message = api.Message.User(prompt);
-      const tokens = await model.countTokens(message);
-      if (tokens > model.maxInputTokens) throw new Error(t('copilot.tooLong', { tokens, max: model.maxInputTokens }));
+      if (!message) throw new Error(t('copilot.tooLong', { tokens, max: model.maxInputTokens }));
 
       for (;;) {
         const send = t('copilot.send');
         const show = t('copilot.showPrompt');
         const answer = await vscode.window.showWarningMessage(
-          t('copilot.confirm', { model: model.name, tokens, tests: requested.length }),
-          { modal: true, detail: t('copilot.confirmDetail') },
+          o.confirm(model.name, tokens),
+          { modal: true, detail: o.detail },
           send,
           show,
         );
@@ -155,7 +190,7 @@ export class CopilotRecipes implements vscode.Disposable {
       const cts = new vscode.CancellationTokenSource();
       let text = '';
       try {
-        const response = await model.sendRequest([message], { justification: t('copilot.justification') }, cts.token);
+        const response = await model.sendRequest([message], { justification: o.justification }, cts.token);
         for await (const part of response.text) {
           text += part;
           const start = text.indexOf('{');
@@ -170,12 +205,13 @@ export class CopilotRecipes implements vscode.Disposable {
         cts.dispose();
       }
 
-      const parsed = parseSuggestion(text, requested, binary);
+      // Parsed before caching: an answer that does not parse is never replayed from the cache.
+      const value = o.parse(text);
       await this.memento.update(
         CACHE_KEY,
         [{ key, text, tokens, model: model.name }, ...cache].slice(0, CACHE_SIZE),
       );
-      return { ...parsed, model: model.name, tokens, cached: false };
+      return { value, model: model.name, tokens, cached: false };
     } finally {
       this.busy = false;
     }

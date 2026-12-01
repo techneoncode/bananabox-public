@@ -414,6 +414,7 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ctx.reproductions.clear();
         ctx.recipes?.clear();
         ctx.suggestions?.clear();
+        ctx.defense?.clear();
         ui.stepDrafts = {};
         ctx.guided.clear();
         ctx.comparisonFiles?.clear();
@@ -585,6 +586,19 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       }
       schedule();
       break;
+    case 'defense': {
+      if (ctx.state.auth.status !== 'signedIn') break;
+      ctx.defense ??= new Map();
+      const all = ctx.defense;
+      const was = all.get(m.projectId);
+      // Typed text survives a reply unless it is saved now or the questions were replaced.
+      const same = was?.prep?.createdAt === m.prep?.createdAt;
+      const drafts = same ? Object.fromEntries(Object.entries(was?.drafts ?? {})
+        .filter(([id, text]) => m.prep?.answers[Number(id)] !== text)) : {};
+      all.set(m.projectId, { ...was, loading: false, prep: m.prep, busy: m.busy, error: m.error, drafts });
+      schedule();
+      break;
+    }
     case 'guided':
       if (ctx.state.auth.status !== 'signedIn') break;
       if (m.guided) ctx.guided.set(m.projectId, m.guided);

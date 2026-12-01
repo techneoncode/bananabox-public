@@ -30,7 +30,7 @@ export function renderProjectScreen(ctx: Ctx, p: ProjectVM): HTMLElement {
   return h('div.ps', { dataset: { project: String(p.id) } },
     appBar({ title: p.unitCode || p.name, back: { label: t(back), onclick: () => popProject(ctx) }, actions: [overflow(ctx, p)] }),
     hero(ctx, p),
-    h('div.ps-groups', work(ctx, p), school(ctx, p)),
+    h('div.ps-groups', work(ctx, p), school(ctx, p), defense(ctx, p)),
     renderNextUp(ctx, p),
     actionBar(ctx, p));
 }
@@ -134,6 +134,25 @@ function work(ctx: Ctx, p: ProjectVM): HTMLElement {
     listRow({
       icon: 'history', label: t('tab.history'), onclick: go(ctx, 'history'),
       detail: history.length ? count(ctx, 'app.project.runs', history.length) : t('app.project.neverRun'),
+    }));
+}
+
+/** Defense: the next booked defense, and the rehearsal page with Copilot's questions. */
+function defense(ctx: Ctx, p: ProjectVM): HTMLElement {
+  const { t, lang } = ctx;
+  const next = (ctx.activities.get(p.id) ?? []).filter(a => a.kind === 'defense')
+    .flatMap(a => a.slots ?? []).filter(s => s.mine && Date.parse(s.startDate) > Date.now())
+    .sort((a, b) => Date.parse(a.startDate) - Date.parse(b.startDate))[0];
+  const prep = ctx.defense?.get(p.id)?.prep;
+  const graded = prep ? prep.questions.filter(q => prep.grades[q.id]?.score === 2).length : 0;
+  return listGroup(
+    h('span.lg-head', t('app.project.defense'),
+      h('button.lg-action', { type: 'button', onclick: go(ctx, 'defense') }, icon('sparkle'), t('app.project.prepareDefense'))),
+    listRow({
+      icon: 'mortar-board', tone: next ? 'accent' : '', label: t('defense.prep.row'), onclick: go(ctx, 'defense'),
+      detail: next ? t('app.project.nextSlot', { when: `${dateOnly(next.startDate, lang)} ${timeOnly(next.startDate, lang)}` })
+        : prep ? t('defense.prep.rowProgress', { n: graded, total: prep.questions.length })
+          : t('defense.prep.rowDetail'),
     }));
 }
 

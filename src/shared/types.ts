@@ -499,3 +499,36 @@ export interface StyleScanVM {
   durationMs: number;
   error: string | null;
 }
+
+export type DefenseKind = 'flow' | 'algo' | 'change' | 'tests' | 'robust';
+
+/** A question a defense teacher may ask, drafted by Copilot from the student's code. */
+export interface DefenseQuestion {
+  id: number;
+  kind: DefenseKind;
+  /** Project-relative file the question is about, when Copilot named a real one. */
+  file: string | null;
+  fn: string | null;
+  /** 1-based line of `fn` in `file`, found locally. */
+  line: number | null;
+  text: string;
+  /** What a correct answer must contain. Kept on the host until the question is graded. */
+  key?: string;
+}
+
+export interface DefenseGrade {
+  score: 0 | 1 | 2;
+  feedback: string;
+  /** The answer this grade is for: a different answer is checked again. */
+  answer: string;
+}
+
+export interface DefensePrep {
+  questions: DefenseQuestion[];
+  answers: Record<number, string>;
+  grades: Record<number, DefenseGrade>;
+  model: string;
+  createdAt: number;
+  /** Language of the questions, the keys and the corrections (missing: the extension's, before it could be chosen). */
+  lang?: 'en' | 'fr';
+}

@@ -1,12 +1,12 @@
 import type { Palette } from '../shared/palette';
 import type { HostMessage, PanelTab, StateSnapshot, WebviewMessage } from '../shared/protocol';
 import type { Milestone } from '../domain/milestones';
-import type { ActivityLimitsVM, ActivitySlotVM, ActivityVM, CalendarVM, Person, GraderVM, StyleScanVM, SubjectState, ValgrindVM, TestResultDetail } from '../shared/types';
+import type { ActivityLimitsVM, ActivitySlotVM, ActivityVM, CalendarVM, DefensePrep, Person, GraderVM, StyleScanVM, SubjectState, ValgrindVM, TestResultDetail } from '../shared/types';
 import type { Lang } from './format';
 import type { GuidedVM, ReadinessVM, ReproductionJob, ReproductionRunVM, SubjectFunctionsVM } from '../shared/deliveryTypes';
 import type { RecipeSuggestion } from '../domain/recipeSuggestion';
 
-export type Tab = 'grader' | 'reproduce' | 'valgrind' | 'history' | 'subject' | 'activities' | 'details' | 'prepare';
+export type Tab = 'grader' | 'reproduce' | 'valgrind' | 'history' | 'subject' | 'activities' | 'details' | 'prepare' | 'defense';
 /** Tabs the host may request (protocol names). */
 export type HostTab = PanelTab;
 export const hostTab = (tab: HostTab): Tab => (tab === 'overview' ? 'details' : tab.startsWith('prepare-') ? 'prepare' : tab as Tab);
@@ -35,7 +35,7 @@ export interface StepDraft {
   why?: string;
 }
 
-export const TABS: readonly Tab[] = ['grader', 'reproduce', 'valgrind', 'history', 'subject', 'activities', 'details', 'prepare'];
+export const TABS: readonly Tab[] = ['grader', 'reproduce', 'valgrind', 'history', 'subject', 'activities', 'details', 'prepare', 'defense'];
 
 export interface UiState {
   /** Sidebar app: the bottom tab shown; unset opens Projects. */
@@ -77,7 +77,11 @@ export interface UiState {
   /** The event the Prepare page checks; unset follows the nearest one. */
   milestone?: Milestone;
   /** Reproduce tab, per project: the run, the focused task and test, and whether Run covers one task or all. */
-  reproduce?: Record<number, { resultId?: number; task?: string; test?: string; scope?: 'task' | 'all'; editing?: string }>;
+  reproduce?: Record<number, { resultId?: number; task?: string; test?: string; scope?: 'task' | 'all'; editing?: string;
+    /** Recipes (configure) or the last local run's results. */
+    view?: 'recipes' | 'results';
+    /** The result row unfolded, as `task\u0000test`. */
+    open?: string }>;
   /** Unsaved test commands, by `draftKey(resultId, task, test)`. */
   stepDrafts?: Record<string, StepDraft>;
   /** Passed tasks the user unfolded, per result. */
@@ -116,6 +120,13 @@ export interface Ctx {
   suggestions?: Map<number, { resultId: number; loading: boolean; suggestion: RecipeSuggestion | null; error: string | null; nothingLeft?: boolean;
     /** Tasks the request asked about, so "Suggest anyway" asks the same ones. */
     tasks?: string[] }>;
+  /** The defense rehearsal per project, with answers typed but not saved yet. */
+  defense?: Map<number, { loading: boolean; prep: DefensePrep | null; busy: 'questions' | 'grading' | null; error: string | null;
+    drafts: Record<number, string>;
+    /** Where "new questions" was asked: the confirmation shows there, in view. */
+    confirmNew?: 'lang' | 'actions';
+    /** Language chosen for the next questions; defaults to the current questions', then the extension's. */
+    lang?: 'en' | 'fr' }>;
   guided: Map<number, GuidedVM>;
   comparisonFiles?: Map<string, { loading: boolean; files: string[] | null }>;
   calendar?: CalendarVM | null;

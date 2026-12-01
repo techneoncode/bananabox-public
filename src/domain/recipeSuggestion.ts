@@ -53,10 +53,10 @@ export function jsonEnd(text: string): number {
 }
 
 /**
- * The answer's `tests` list. A long answer can stop mid-way (the model's output limit): then every
+ * The answer's `key` list (`tests` for recipes). A long answer can stop mid-way (the model's output limit): then every
  * entry that did complete is kept, and the missing tests can be asked again.
  */
-function entries(raw: string): unknown[] {
+export function jsonList(raw: string, key = 'tests'): unknown[] {
   const start = raw.indexOf('{');
   if (start < 0) throw new Error('Copilot did not answer with a JSON object.');
   const end = jsonEnd(raw.slice(start));
@@ -67,8 +67,8 @@ function entries(raw: string): unknown[] {
     } catch {
       throw new Error('Copilot did not answer with valid JSON.');
     }
-    const list = (parsed as { tests?: unknown })?.tests;
-    if (!Array.isArray(list)) throw new Error('Copilot did not answer with a "tests" list.');
+    const list = (parsed as Record<string, unknown> | null)?.[key];
+    if (!Array.isArray(list)) throw new Error(`Copilot did not answer with a "${key}" list.`);
     return list;
   }
   const open = raw.indexOf('[', start);
@@ -100,7 +100,7 @@ export function parseSuggestion(
   requested: ReadonlyArray<{ task: string; test: string }>,
   binary: string | null,
 ): Pick<RecipeSuggestion, 'steps' | 'dropped' | 'reasons' | 'asked' | 'answered'> {
-  const list = entries(raw);
+  const list = jsonList(raw);
   const wanted = new Set(requested.map(r => `${r.task}\u0000${r.test}`));
   const seen = new Set<string>();
   const steps: RecipeSuggestion['steps'] = [];

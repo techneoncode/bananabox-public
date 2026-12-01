@@ -746,7 +746,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
 const subjectTexts = new Map<string, string>();
 
 /** Subject text for the Copilot prompt, kept in memory per subject document (a few at most). */
-async function subjectText(c: Controller, project: ProjectVM): Promise<string> {
+export async function subjectText(c: Controller, project: ProjectVM): Promise<string> {
   const doc = await c.subject.functionsDocument(project);
   if (!doc) return '';
   const key = `${project.id}:${doc.name}`;

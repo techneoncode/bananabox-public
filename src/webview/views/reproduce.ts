@@ -63,7 +63,7 @@ export const draftKey = (resultId: number, task: string, test: string) => `${res
 /** Opens the Reproduce tab on one task of one run (from the grader report or the comparison). */
 export function openInReproduce(ctx: Ctx, projectId: number, resultId: number, task: string): void {
   const all = ctx.ui.reproduce ??= {};
-  all[projectId] = { ...all[projectId], resultId, task, test: undefined };
+  all[projectId] = { ...all[projectId], resultId, task, test: undefined, view: 'recipes' };
   ctx.ui.tab = 'reproduce';
   ctx.rerender();
 }
@@ -127,6 +127,13 @@ export function renderReproduce(ctx: Ctx, p: ProjectVM): HTMLElement {
   const live = run?.resultId === resultId ? run : undefined;
   const focusTask = job.tasks.some(x => x.task === state.task) ? state.task! : (job.tasks.find(x => x.tests.some(y => y.oracle.kind !== 'passed')) ?? job.tasks[0])?.task;
 
+  const view = state.view ?? 'recipes';
+  root.append(viewSwitch(ctx, p, view, live));
+  if (view === 'results') {
+    root.append(resultsView(ctx, p, job, resultId, focusTask, live));
+    return root;
+  }
+
   root.append(controls(ctx, p, job, resultId, focusTask));
   const suggestion = ctx.suggestions?.get(p.id);
   if (suggestion?.resultId === resultId) {
@@ -146,10 +153,9 @@ export function renderReproduce(ctx: Ctx, p: ProjectVM): HTMLElement {
         h('p.small', t('copilot.review'))));
     }
   }
-  if (live) root.append(results(ctx, p, live));
-  root.append(build(ctx, job, live));
+  root.append(build(ctx, job));
   root.append(h('div.g-list.repro-tasks', job.tasks.map((task, i) =>
-    taskBlock(ctx, p, resultId, task, i + 1, task.task === focusTask, live?.tasks.find(x => x.task === task.task)?.tests))));
+    taskBlock(ctx, p, resultId, task, i + 1, task.task === focusTask))));
   root.append(h('p.muted.tiny', t('reproduce.legend')));
   return root;
 }
@@ -168,13 +174,34 @@ function header(ctx: Ctx, p: ProjectVM, resultId: number): HTMLElement {
   return h('div.repro-head', h('h2', icon('debug-rerun'), t('tab.reproduce')), h('label.small', t('reproduce.result'), select));
 }
 
-function controls(ctx: Ctx, p: ProjectVM, job: ReproductionJob, resultId: number, focusTask: string | undefined): HTMLElement {
+/** Recipes and the last local run are two views of the page: configuring tests, then reading what they gave. */
+function viewSwitch(ctx: Ctx, p: ProjectVM, view: 'recipes' | 'results', live: ReproductionRunVM | undefined): HTMLElement {
+  const { t } = ctx;
+  const state = ctx.ui.reproduce![p.id];
+  const tab = (id: 'recipes' | 'results', glyph: string, label: string, ...extra: Array<HTMLElement | false | undefined>) => h('button.filter', {
+    type: 'button', role: 'tab', class: view === id ? 'active' : '', 'aria-selected': String(view === id),
+    onclick: () => { state.view = id; ctx.rerender(); },
+  }, icon(glyph), label, ...extra);
+  const all = live?.tasks.flatMap(x => x.tests) ?? [];
+  const bad = all.filter(x => x.status === 'failed' || x.status === 'mismatch' || x.status === 'error').length;
+  return h('div.seg.repro-views', { role: 'tablist', 'aria-label': t('reproduce.views') },
+    tab('recipes', 'list-unordered', t('reproduce.view.recipes')),
+    tab('results', 'checklist', t('reproduce.view.results'),
+      live?.status === 'running' && icon('loading', 'spin'),
+      live && live.status !== 'running' && h('span.counter', { class: bad ? 't-fail' : 't-pass' },
+        String(bad || all.filter(x => x.status === 'passed').length))));
+}
+
+/** Run (or Stop) for the chosen scope; unsaved drafts of those tasks run as shown. Opens the results. */
+function runButton(ctx: Ctx, p: ProjectVM, job: ReproductionJob, resultId: number, focusTask: string | undefined): HTMLElement {
   const { t } = ctx;
   const state = ctx.ui.reproduce![p.id];
   const scope = state.scope ?? 'all';
-  const running = ctx.reproductions.get(p.id)?.status === 'running';
   const tasks = scope === 'all' ? job.tasks.map(x => x.task) : focusTask ? [focusTask] : [];
-  // Unsaved drafts of these tasks run as shown; the host validates them.
+  if (ctx.reproductions.get(p.id)?.status === 'running') {
+    return h('button.btn', { onclick: () => ctx.post({ type: 'cancelLocal', projectId: p.id }) }, icon('debug-stop'), t('delivery.stop'));
+  }
+  // The host validates the drafts.
   const prefix = draftKey(resultId, '', '').slice(0, -1);
   const drafts = Object.entries(ctx.ui.stepDrafts ?? {}).flatMap(([key, draft]) => {
     if (!key.startsWith(prefix)) return [];
@@ -184,6 +211,20 @@ function controls(ctx: Ctx, p: ProjectVM, job: ReproductionJob, resultId: number
   });
   const runnable = drafts.some(x => x.step.command)
     || job.tasks.filter(x => tasks.includes(x.task)).some(x => x.tests.some(y => y.step?.command));
+  return h('button.btn.primary', { disabled: !runnable, title: runnable ? undefined : t('reproduce.nothingToRun'),
+    onclick: () => {
+      state.view = 'results';
+      ctx.post({ type: 'reproduce', projectId: p.id, resultId, tasks, ...(drafts.length ? { drafts } : {}) });
+      ctx.rerender();
+    } },
+  icon('play'), t('reproduce.runLocally'));
+}
+
+function controls(ctx: Ctx, p: ProjectVM, job: ReproductionJob, resultId: number, focusTask: string | undefined): HTMLElement {
+  const { t } = ctx;
+  const state = ctx.ui.reproduce![p.id];
+  const scope = state.scope ?? 'all';
+  const tasks = scope === 'all' ? job.tasks.map(x => x.task) : focusTask ? [focusTask] : [];
   const copilot = ctx.state.copilot;
   const suggesting = ctx.suggestions?.get(p.id)?.loading === true;
   // Steps guessed from the repository rarely match the grader: one click asks Copilot for all of them.
@@ -195,11 +236,7 @@ function controls(ctx: Ctx, p: ProjectVM, job: ReproductionJob, resultId: number
   }, label);
   return h('div.repro-controls',
     h('div.seg', { role: 'group', 'aria-label': t('reproduce.scopeLabel') }, seg('task', t('reproduce.scopeTask')), seg('all', t('reproduce.scopeAll'))),
-    running
-      ? h('button.btn', { onclick: () => ctx.post({ type: 'cancelLocal', projectId: p.id }) }, icon('debug-stop'), t('delivery.stop'))
-      : h('button.btn.primary', { disabled: !runnable, title: runnable ? undefined : t('reproduce.nothingToRun'),
-        onclick: () => ctx.post({ type: 'reproduce', projectId: p.id, resultId, tasks, ...(drafts.length ? { drafts } : {}) }) },
-      icon('play'), t('reproduce.runLocally')),
+    runButton(ctx, p, job, resultId, focusTask),
     copilot?.available && h('button.btn', { disabled: suggesting || !tasks.length,
       onclick: () => askCopilot(ctx, p, resultId, tasks, false) }, icon(suggesting ? 'loading' : 'sparkle', suggesting ? 'spin' : ''), t('copilot.suggest')),
     copilot?.available && guesses > 0 && h('button.btn', { type: 'button', disabled: suggesting,
@@ -223,24 +260,33 @@ function askCopilot(ctx: Ctx, p: ProjectVM, resultId: number, tasks: string[], a
   ctx.rerender();
 }
 
-function build(ctx: Ctx, job: ReproductionJob, live: ReturnType<Ctx['reproductions']['get']>): HTMLElement {
+function build(ctx: Ctx, job: ReproductionJob): HTMLElement {
   const { t } = ctx;
-  const b = live?.build;
   const command = job.builds.map(x => commandText(x.command)).join(' && ');
   return h('details.disc.repro-build', { dataset: { detailId: 'repro-build' } },
     h('summary', icon('chevron-right', 'chev'), icon('tools'), h('strong', t('reproduce.build')), ' ',
       h('span.mono.small', command || t('reproduce.noBuild')),
-      job.buildAssumed && chip('warn', t('reproduce.buildAssumed')),
-      b && chip(b.status === 'ok' ? 'pass' : b.status === 'failed' ? 'fail' : b.status === 'running' ? 'running' : 'muted', t(`reproduce.buildStatus.${b.status}`))),
-    job.buildAssumed && h('p.muted.small', t('reproduce.buildAssumedHint')),
-    b && (b.stdout || b.stderr) && h('pre.trace-mini', `${b.stdout}${b.stderr}`));
+      job.buildAssumed && chip('warn', t('reproduce.buildAssumed'))),
+    job.buildAssumed && h('p.muted.small', t('reproduce.buildAssumedHint')));
+}
+
+/** The Results view: Run again, then the last local run of this grader result (or how to get one). */
+function resultsView(ctx: Ctx, p: ProjectVM, job: ReproductionJob, resultId: number, focusTask: string | undefined, live: ReproductionRunVM | undefined): HTMLElement {
+  const { t } = ctx;
+  const state = ctx.ui.reproduce![p.id];
+  const bar = h('div.repro-controls', runButton(ctx, p, job, resultId, focusTask),
+    h('span.muted.small', t(state.scope === 'task' ? 'reproduce.scopeTask' : 'reproduce.scopeAll')));
+  return h('div.repro-results-view', bar, live
+    ? results(ctx, p, job, live)
+    : h('div.empty', icon('checklist'), h('p', t('reproduce.results.none')),
+      h('button.btn', { type: 'button', onclick: () => { state.view = 'recipes'; ctx.rerender(); } }, icon('list-unordered'), t('reproduce.view.recipes'))));
 }
 
 /**
- * The last local run, test by test, right under the Run button: what ran, its exit code against
- * the expected one, and whether it matches the grader. A row opens that test's details.
+ * The last local run, test by test: what ran, its exit code against the expected one, and whether
+ * it matches the grader. A row unfolds the test's outcome; its recipe is one click away.
  */
-function results(ctx: Ctx, p: ProjectVM, run: ReproductionRunVM): HTMLElement {
+function results(ctx: Ctx, p: ProjectVM, job: ReproductionJob, run: ReproductionRunVM): HTMLElement {
   const { t } = ctx;
   const state = ctx.ui.reproduce![p.id];
   const all = run.tasks.flatMap(x => x.tests.map(test => ({ task: x.task, test })));
@@ -266,8 +312,14 @@ function results(ctx: Ctx, p: ProjectVM, run: ReproductionRunVM): HTMLElement {
     fixable(ctx, p, run, all),
     h('ul.repro-result-list', ran.map(({ task, test }) => {
       const tone = STATUS_TONE[test.status];
-      return h('li', { class: `t-${tone}` },
-        h('button.repro-result-row', { type: 'button', title: t('reproduce.results.open'), onclick: () => { state.task = task; state.test = test.name; ctx.rerender(); } },
+      const key = `${task}\u0000${test.name}`;
+      const oracle = job.tasks.find(x => x.task === task)?.tests.find(x => x.name === test.name)?.oracle;
+      const detail = oracle && outcome(ctx, test, oracle);
+      const open = !!detail && state.open === key;
+      return h('li', { class: `t-${tone} ${open ? 'open' : ''}` },
+        h('button.repro-result-row', { type: 'button', 'aria-expanded': detail ? String(open) : undefined, disabled: !detail,
+          onclick: () => { state.open = open ? undefined : key; ctx.rerender(); } },
+          detail ? icon(open ? 'chevron-down' : 'chevron-right', 'chev') : null,
           icon(test.status === 'passed' ? 'pass' : test.status === 'failed' || test.status === 'error' ? 'error' : test.status === 'running' ? 'loading' : test.status === 'ran' ? 'circle-filled' : 'circle-large-outline', test.status === 'running' ? 'spin' : ''),
           h('span.repro-result-name', h('span.muted.small', `${task} › `), test.name),
           h('span.repro-result-meta.small',
@@ -276,12 +328,11 @@ function results(ctx: Ctx, p: ProjectVM, run: ReproductionRunVM): HTMLElement {
             test.timedOut && h('span', t('delivery.timeout')),
             test.reproduced === true && chip('accent', t('reproduce.reproduced')),
             chip(tone, t(`reproduce.status.${test.status}`)))),
-        (test.stdout || test.stderr || test.error) && h('details.repro-result-out',
-          h('summary.small', t('reproduce.results.output')),
-          test.error && h('div.small.t-fail', test.error),
-          test.outputCut && h('div.muted.small', t('reproduce.outputCut')),
-          test.stdout && h('pre.trace-mini', test.stdout),
-          test.stderr && [h('div.muted.small', t('reproduce.stderr')), h('pre.trace-mini', test.stderr)]));
+        open && h('div.repro-result-detail', detail,
+          h('div.actions', h('button.btn.small', { type: 'button', onclick: () => {
+            Object.assign(state, { view: 'recipes', task, test: test.name });
+            ctx.rerender();
+          } }, icon('edit'), t('reproduce.results.recipe')))));
     })));
 }
 
@@ -324,11 +375,9 @@ function saveAll(ctx: Ctx, p: ProjectVM, job: ReproductionJob, resultId: number)
       icon('discard'), t('reproduce.discardAll')));
 }
 
-function taskBlock(ctx: Ctx, p: ProjectVM, resultId: number, task: ReproductionJob['tasks'][number], n: number, open: boolean, live: TestRunVM[] | undefined): HTMLElement {
+function taskBlock(ctx: Ctx, p: ProjectVM, resultId: number, task: ReproductionJob['tasks'][number], n: number, open: boolean): HTMLElement {
   const { t } = ctx;
   const failed = task.tests.filter(x => x.oracle.kind !== 'passed').length;
-  const reproduced = live?.filter(x => x.reproduced === true).length ?? 0;
-  const passes = live?.filter(x => x.passes === true).length ?? 0;
   const drafts = ctx.ui.stepDrafts ?? {};
   const unsaved = task.tests.filter(x => drafts[draftKey(resultId, task.task, x.name)]).length;
   const missing = task.tests.filter(x => !x.step?.command && !drafts[draftKey(resultId, task.task, x.name)]).length;
@@ -342,15 +391,12 @@ function taskBlock(ctx: Ctx, p: ProjectVM, resultId: number, task: ReproductionJ
     h('span.g-main', icon('chevron-right', 'chev'), h('span.name', task.task),
       failed > 0 && chip('fail', t('reproduce.graderFailed', { n: failed })),
       unsaved > 0 && chip('warn', t('reproduce.unsavedN', { n: unsaved })),
-      missing > 0 && chip('muted', t('reproduce.missing', { n: missing })),
-      live && reproduced > 0 && chip('accent', t('reproduce.reproducedN', { n: reproduced })),
-      live && passes > 0 && chip('pass', t('reproduce.passesN', { n: passes }))),
+      missing > 0 && chip('muted', t('reproduce.missing', { n: missing }))),
     h('span.g-side', `${task.tests.length - failed}/${task.tests.length}`));
   const block = h('div.task', { class: open ? 'open' : '' }, head);
   if (!open) return block;
   const focusTest = task.tests.some(x => x.name === state.test) ? state.test : undefined;
   block.append(h('div.task-body', h('ul.repro-tests', task.tests.map(test => {
-    const result = live?.find(x => x.name === test.name);
     const selected = test.name === focusTest;
     const draft = drafts[draftKey(resultId, task.task, test.name)];
     const shown = draft ? draftStep(draft) : test.step;
@@ -365,10 +411,8 @@ function taskBlock(ctx: Ctx, p: ProjectVM, resultId: number, task: ReproductionJ
           h('span.repro-test-sub.mono', shown?.command ? `$ ${commandText(shown.command)}` : t('reproduce.status.needsCommand'))),
         h('span.repro-test-chips',
           sourceChip(ctx, test, resultId, task.task),
-          shown?.setup !== undefined && chip('', icon('folder'), items ? t('reproduce.itemsN', { n: items }) : t('reproduce.emptyFolder')),
-          result && result.status !== 'pending' && chip(STATUS_TONE[result.status], t(`reproduce.status.${result.status}`)),
-          result?.reproduced === true && chip('accent', t('reproduce.reproduced')))),
-      selected && testDetail(ctx, p, resultId, task.task, test, result));
+          shown?.setup !== undefined && chip('', icon('folder'), items ? t('reproduce.itemsN', { n: items }) : t('reproduce.emptyFolder')))),
+      selected && testDetail(ctx, p, resultId, task.task, test));
   }))));
   return block;
 }
@@ -427,8 +471,8 @@ export function setupTree(ctx: Ctx, setup: SetupOp[]): HTMLElement {
     : h('p.muted.small', t('reproduce.tree.none'));
 }
 
-/** One test: what the grader reported, the scenario we replay (prepare, run, expect), and the local outcome. */
-function testDetail(ctx: Ctx, p: ProjectVM, resultId: number, task: string, test: JobTest, result: TestRunVM | undefined): HTMLElement {
+/** One test: what the grader reported and the scenario we replay (prepare, run, expect). */
+function testDetail(ctx: Ctx, p: ProjectVM, resultId: number, task: string, test: JobTest): HTMLElement {
   const { t } = ctx;
   const o = test.oracle;
   const key = draftKey(resultId, task, test.name);
@@ -488,7 +532,14 @@ function testDetail(ctx: Ctx, p: ProjectVM, resultId: number, task: string, test
       !draft && test.step && h('button.btn.small.ghost', { type: 'button', onclick: forget }, icon('trash'), t('reproduce.forget'))),
     h('p.muted.tiny', t('reproduce.savedInConfig')));
 
-  const outcome = result && result.status !== 'pending' && result.status !== 'needsCommand' && result.status !== 'needsEnv' && h('div.repro-card.repro-outcome',
+  return h('div.repro-detail', evidence, editing && draft ? editor(ctx, p, key, draft, save) : scenario);
+}
+
+/** What a test gave on this machine, against what was expected; `null` while it has not run. */
+function outcome(ctx: Ctx, result: TestRunVM, o: JobTest['oracle']): HTMLElement | null {
+  const { t } = ctx;
+  if (['pending', 'running', 'needsCommand', 'needsEnv'].includes(result.status)) return null;
+  return h('div.repro-card.repro-outcome',
     h('div.repro-card-title', icon('terminal'), t('reproduce.local'),
       result.reproduced !== null && chip(result.reproduced ? 'accent' : 'muted', t(result.reproduced ? 'reproduce.reproduced' : 'reproduce.notReproduced')),
       result.passes !== null && chip(result.passes ? 'pass' : 'fail', t(result.passes ? 'reproduce.passes' : 'reproduce.stillFails'))),
@@ -502,9 +553,8 @@ function testDetail(ctx: Ctx, p: ProjectVM, resultId: number, task: string, test
       : o.observed?.stdout !== undefined
         ? renderOutputDiff(ctx, o.observed.stdout, result.stdout)
         : h('div', h('div.muted.small', t('reproduce.actual')), h('pre.trace-mini', result.stdout || t('result.noOutput'))),
+    result.outputCut && h('div.muted.small', t('reproduce.outputCut')),
     result.stderr && h('details', h('summary', t('reproduce.stderr')), h('pre.trace-mini', result.stderr)));
-
-  return h('div.repro-detail', evidence, editing && draft ? editor(ctx, p, key, draft, save) : scenario, outcome);
 }
 
 /** The edit form: the command, the folder's steps as rows, then input and expectations. */

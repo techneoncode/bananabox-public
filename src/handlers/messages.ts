@@ -13,6 +13,7 @@ import { config } from '../util/config';
 import type { Controller, Surface } from '../controller';
 import { cancelSignIn, selectBrowser, signInMicrosoft, signInWithToken, submitRedirect } from './auth';
 import { loadResult, runGrader, refreshRemoteCommit } from './grader';
+import { checkDefense, loadDefense, prepareDefense, saveDefenseAnswer } from './defense';
 
 import {
   checkReadiness,
@@ -534,6 +535,24 @@ export async function handleMessage(
         await c.copilot.pickModel();
       } catch (e) {
         c.toast('error', e instanceof Error ? e.message : String(e));
+      }
+      return;
+    case 'loadDefense':
+      if (Number.isSafeInteger(m.projectId)) loadDefense(c, m.projectId);
+      return;
+    case 'prepareDefense':
+      if (Number.isSafeInteger(m.projectId)) return prepareDefense(c, m.projectId, m.lang === 'fr' || m.lang === 'en' ? m.lang : config.language());
+      return;
+    case 'saveDefenseAnswer':
+      if (Number.isSafeInteger(m.projectId) && Number.isSafeInteger(m.id) && typeof m.answer === 'string') {
+        return saveDefenseAnswer(c, m.projectId, m.id, m.answer);
+      }
+      return;
+    case 'checkDefense':
+      if (Number.isSafeInteger(m.projectId)) {
+        return checkDefense(c, m.projectId, Array.isArray(m.answers)
+          ? m.answers.filter(a => Number.isSafeInteger(a?.id) && typeof a?.answer === 'string').slice(0, 20)
+          : []);
       }
       return;
     case 'loadResult':

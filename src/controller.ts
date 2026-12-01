@@ -417,7 +417,7 @@ export class Controller implements vscode.Disposable {
       palette: this.palette(),
       bananaTheme: config.bananaTheme(),
       timeFormat: config.timeFormat(),
-      copilot: { available: this.copilot.available(), model: this.copilot.modelName() },
+      copilot: { available: this.copilot.available(), model: this.copilot.modelName(), ready: this.copilot.ready() },
       defenseReminders: config.defenseReminders(),
       disabledChecks: config.disabledChecks(),
     };

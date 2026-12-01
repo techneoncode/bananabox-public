@@ -5,6 +5,7 @@ import type {
   ActivityVM,
   CalendarPrefs,
   CalendarVM,
+  DefensePrep,
   Person,
   AuthVM,
   GraderVM,
@@ -39,6 +40,7 @@ export type PanelTab =
   | 'history'
   | 'subject'
   | 'activities'
+  | 'defense'
   | 'prepare-followup'
   | 'prepare-midterm'
   | 'prepare-delivery';
@@ -84,7 +86,7 @@ export interface StateSnapshot {
   /** Setting bananabox.timeFormat; missing follows the language. */
   timeFormat?: '12h' | '24h';
   /** "Suggest with Copilot" in the Reproduce tab: VS Code with Copilot installed only. */
-  copilot?: { available: boolean; model: string | null };
+  copilot?: { available: boolean; model: string | null; /** Installed, whatever the Reproduce setting: the Defense page. */ ready?: boolean };
   /** The defense countdown is on (setting bananabox.defenseReminders, off by default). */
   defenseReminders?: boolean;
   /** Checks turned off on the Prepare page, per event (setting). */
@@ -155,6 +157,14 @@ export type HostMessage =
       names: string[];
       subject?: SubjectFunctionsVM;
       disabled?: boolean;
+    }
+  | {
+      /** The defense rehearsal; answer keys of ungraded questions are left out. */
+      type: 'defense';
+      projectId: number;
+      prep: DefensePrep | null;
+      busy: 'questions' | 'grading' | null;
+      error: string | null;
     }
   | {
       type: 'reproduction';
@@ -302,6 +312,11 @@ export type WebviewMessage =
       all?: boolean;
     }
   | { type: 'pickCopilotModel' }
+  | { type: 'loadDefense'; projectId: number }
+  | { type: 'prepareDefense'; projectId: number; lang: 'en' | 'fr' }
+  | { type: 'saveDefenseAnswer'; projectId: number; id: number; answer: string }
+  /** `answers`: typed but not saved yet, saved before grading. */
+  | { type: 'checkDefense'; projectId: number; answers?: Array<{ id: number; answer: string }> }
   | { type: 'scanStyle'; projectId: number }
   | {
       type: 'openFile';
