@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as vscode from 'vscode';
@@ -13,7 +13,6 @@ import { createT } from '../shared/i18n';
 import type { TestResultDetail, TestTask, StyleScanVM } from '../shared/types';
 import { planReproduction } from '../delivery/reproducePlan';
 import { saveTestSteps } from '../delivery/configure';
-import { readFile } from 'node:fs/promises';
 Object.assign(vscode.workspace, { isTrusted: true, textDocuments: [] });
 const task = (name: string, trace = ''): TestTask => ({ name, trace, status: 'failed', count: 1, passed: 0, crashed: 0, mandatoryFailed: 0, steps: [] });
 async function fixture() {
@@ -48,7 +47,7 @@ test('a project with one Makefile per task works without creating any configurat
     assert.equal(checked?.taskCount, 2); assert.equal(checked?.detected, true);
     const inferred = await inferRecipe(root, task('01 - task01'), plan);
     assert.deepEqual(inferred?.recipe.command, ['make', '-C', 'task01']); assert.equal(inferred?.mode, 'build');
-    await assert.rejects(import('node:fs/promises').then(fs => fs.readFile(join(root, '.bananabox.json'))));
+    await assert.rejects(readFile(join(root, '.bananabox.json')));
   } finally { service.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 

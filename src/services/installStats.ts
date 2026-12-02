@@ -1,18 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { compareVersions, type Identity } from '../domain/remotePolicy';
-
-/** Who reports: the OS account id and, once signed in, the first name and last-name initial from My. */
-export interface Reporter extends Identity {
-  firstName?: string | null;
-  lastInitial?: string | null;
-}
 import { createT } from '../shared/i18n';
 import { config } from '../util/config';
 import { log } from '../util/log';
 import { API_BASE_URL } from './remoteControl';
 import { termsUrl } from '../shared/terms';
 import { acceptTerms, termsAccepted } from './termsConsent';
+
+/** Who reports: the OS account id and, once signed in, the name from My. */
+export interface Reporter extends Identity {
+  firstName?: string | null;
+  lastInitial?: string | null;
+}
 
 const ID_KEY = 'bananabox.installId.v1';
 const VERSION_KEY = 'bananabox.reportedVersion.v1';
@@ -22,9 +22,8 @@ const VERSION_KEY = 'bananabox.reportedVersion.v1';
  * hashed id of the OS account (so maintainers can ban it), the first name,
  * last-name initial, promotion and campus of the signed-in account (so they
  * know whom they ban, and can ban a whole promotion or campus) and a launch
- * count. Nothing is
- * sent before the user has accepted the terms, and turning the setting off
- * deletes the server-side data.
+ * count. Nothing is sent before the user has accepted the terms, and turning
+ * the setting off deletes the server-side data.
  */
 export class InstallStats {
   constructor(
@@ -51,6 +50,7 @@ export class InstallStats {
         id = randomBytes(16).toString('hex');
         await state.update(ID_KEY, id);
       }
+
       const { userId, firstName, lastInitial, promotion, cursus, campus } = this.reporter();
       await this.send('POST', '/v1/installs', {
         installId: id,
@@ -65,7 +65,11 @@ export class InstallStats {
 
       const previous = state.get<string>(VERSION_KEY);
       if (previous && compareVersions(previous, this.version) < 0) {
-        await this.send('POST', '/v1/updates', { installId: id, from: previous, to: this.version });
+        await this.send('POST', '/v1/updates', {
+          installId: id,
+          from: previous,
+          to: this.version,
+        });
       }
       if (previous !== this.version) await state.update(VERSION_KEY, this.version);
     } catch (error) {
@@ -77,6 +81,7 @@ export class InstallStats {
     const state = this.context.globalState;
     const id = state.get<string>(ID_KEY);
     if (!id) return;
+
     await this.send('DELETE', '/v1/installs', { installId: id });
     await state.update(ID_KEY, undefined);
     await state.update(VERSION_KEY, undefined);
@@ -88,7 +93,9 @@ export class InstallStats {
     const accept = t('statistics.accept');
     void vscode.window.showInformationMessage(t('statistics.notice'), learn, accept)
       .then(async (choice) => {
-        if (choice === learn) void vscode.env.openExternal(vscode.Uri.parse(termsUrl(config.language())));
+        if (choice === learn) {
+          void vscode.env.openExternal(vscode.Uri.parse(termsUrl(config.language())));
+        }
         if (choice === accept) {
           await acceptTerms(this.context.globalState);
           await this.report();
@@ -97,7 +104,11 @@ export class InstallStats {
   }
 
   /** Every write needs a fresh single-use nonce, so a captured request cannot be replayed. */
-  private async send(method: 'POST' | 'DELETE', path: string, body: Record<string, string | number>): Promise<void> {
+  private async send(
+    method: 'POST' | 'DELETE',
+    path: string,
+    body: Record<string, string | number>,
+  ): Promise<void> {
     const nonce = (await this.call('POST', '/v1/nonce')).nonce;
     await this.call(method, path, { ...body, nonce });
   }

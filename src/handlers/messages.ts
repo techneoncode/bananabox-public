@@ -11,10 +11,20 @@ import { MILESTONES, milestoneCheckIds } from '../domain/milestones';
 import type { PanelTab, WebviewMessage } from '../shared/protocol';
 import { config } from '../util/config';
 import type { Controller, Surface } from '../controller';
-import { cancelSignIn, selectBrowser, signInMicrosoft, signInWithToken, submitRedirect } from './auth';
+import {
+  cancelSignIn,
+  selectBrowser,
+  signInMicrosoft,
+  signInWithToken,
+  submitRedirect,
+} from './auth';
 import { loadResult, runGrader, refreshRemoteCommit } from './grader';
-import { checkDefense, loadDefense, prepareDefense, saveDefenseAnswer } from './defense';
-
+import {
+  checkDefense,
+  loadDefense,
+  prepareDefense,
+  saveDefenseAnswer,
+} from './defense';
 import {
   checkReadiness,
   compareCommits,
@@ -62,7 +72,11 @@ export async function handleMessage(
     return void (await vscode.commands.executeCommand(`bananabox.${m.type}`));
   }
   if (m.type === 'setPalette') return c.setPalette(m.palette);
-  if (m.type === 'openLensColors') return void (await vscode.commands.executeCommand('bananabox.codingStyle.configureAppearance'));
+  if (m.type === 'openLensColors') {
+    return void (await vscode.commands.executeCommand(
+      'bananabox.codingStyle.configureAppearance',
+    ));
+  }
   if (
     !remoteFeatures.status.myApiActive &&
     !['ready', 'refresh'].includes(m.type)
@@ -80,12 +94,12 @@ export async function handleMessage(
       'signInToken',
       'selectBrowser',
       'submitRedirect',
-      // The sign-in page opens in a full editor tab too ("Expand"), and the browser setting is a fix the page offers.
+      // Also reachable from the sign-in page, which may open in an editor tab.
       'openHome',
       'openSettings',
       'cancelSignIn',
       'signOut',
-      // The terms page is shown before sign-in, and to signed-in installations that never accepted them.
+      // Shown before sign-in, and to installs that never accepted the terms.
       'acceptTerms',
       'openExternal',
     ].includes(m.type) &&
@@ -121,7 +135,9 @@ export async function handleMessage(
     case 'selectBrowser':
       return typeof m.path === 'string' ? selectBrowser(m.path) : undefined;
     case 'signInToken':
-      return typeof m.token === 'string' ? signInWithToken(c, m.token, true) : undefined;
+      return typeof m.token === 'string'
+        ? signInWithToken(c, m.token, true)
+        : undefined;
     case 'submitRedirect':
       return typeof m.url === 'string' ? c.submitRedirect(m.url) : undefined;
     case 'cancelSignIn':
@@ -210,7 +226,7 @@ export async function handleMessage(
       void c.pushValgrind(m.projectId, surface);
       void c.watchLocal(project);
       void c.activities.load(m.projectId);
-      void c.projects.resolveResources(m.projectId).then(p => {
+      void c.projects.resolveResources(m.projectId).then((p) => {
         if (p) void c.grader.ensure(p, 60_000);
       });
       return;
@@ -225,7 +241,7 @@ export async function handleMessage(
       if (
         !validCommit(m.commit) ||
         !c.grader.get(m.projectId)?.history.some(
-          r => r.commit?.toLowerCase() === m.commit.toLowerCase(),
+          (r) => r.commit?.toLowerCase() === m.commit.toLowerCase(),
         )
       ) {
         return;
@@ -292,9 +308,15 @@ export async function handleMessage(
       const project = c.projects.get(m.projectId);
       const root = project && await c.localRoot(project);
       if (!project) return;
-      // Valgrind runs the code of the folder open in this window, never another project's clone.
-      if (m.type === 'runValgrind' && project.id !== c.projects.currentProjectId) {
-        c.toast('warn', createT(config.language())('app.project.valgrindOpenFirst'));
+      // Valgrind runs the folder open in this window, never another clone.
+      if (
+        m.type === 'runValgrind'
+        && project.id !== c.projects.currentProjectId
+      ) {
+        c.toast(
+          'warn',
+          createT(config.language())('app.project.valgrindOpenFirst'),
+        );
         return void (await c.pushValgrind(project.id));
       }
       if (!root || !c.style.api?.runValgrind) {
@@ -363,7 +385,7 @@ export async function handleMessage(
     case 'loadCalendar':
       return c.calendar.load(m.from, m.to, m.force === true);
     case 'calendarSlots': {
-      const event = c.calendar.snapshot().events?.find(e => e.id === m.eventId);
+      const event = c.calendar.snapshot().events?.find((e) => e.id === m.eventId);
       if (!event?.slots) return;
       try {
         c.post(
@@ -388,7 +410,7 @@ export async function handleMessage(
       return;
     }
     case 'calendarPeople': {
-      const event = c.calendar.snapshot().events?.find(e => e.id === m.eventId);
+      const event = c.calendar.snapshot().events?.find((e) => e.id === m.eventId);
       if (!event || event.slots) return;
       try {
         c.post(
@@ -494,12 +516,26 @@ export async function handleMessage(
       c.guided.pause(m.projectId);
       return;
     case 'guidedDelivery':
-      return c.guidedDelivery(m.projectId, m.milestone === 'followup' || m.milestone === 'midterm' ? m.milestone : 'delivery');
+      return c.guidedDelivery(
+        m.projectId,
+        m.milestone === 'followup' || m.milestone === 'midterm'
+          ? m.milestone
+          : 'delivery',
+      );
     case 'setPrepareCheck': {
-      if (!MILESTONES.includes(m.milestone) || !milestoneCheckIds(m.milestone).includes(m.check as never)) return;
+      if (
+        !MILESTONES.includes(m.milestone)
+        || !milestoneCheckIds(m.milestone).includes(m.check as never)
+      ) {
+        return;
+      }
       const all = config.disabledChecks();
       const off = new Set(all[m.milestone] ?? []);
-      if (m.enabled === true) off.delete(m.check); else off.add(m.check);
+      if (m.enabled === true) {
+        off.delete(m.check);
+      } else {
+        off.add(m.check);
+      }
       return config.setDisabledChecks({ ...all, [m.milestone]: [...off] });
     }
     case 'reviewChanges': {
@@ -518,18 +554,37 @@ export async function handleMessage(
     case 'compareCommits':
       return c.compareCommits(m.projectId, m.before, m.after);
     case 'reproduce':
-      return c.reproduce(m.projectId, m.resultId, m.tasks, Array.isArray(m.drafts) ? m.drafts.slice(0, 500) : []);
+      return c.reproduce(
+        m.projectId,
+        m.resultId,
+        m.tasks,
+        Array.isArray(m.drafts) ? m.drafts.slice(0, 500) : [],
+      );
     case 'loadRecipe':
       return c.pushRecipe(m.projectId, m.resultId, surface);
     case 'exportRecipes':
       return c.exportRecipes(m.projectId, m.resultId);
     case 'saveRecipeStep':
-      return c.saveReproductionSteps(m.projectId, m.resultId, [{ task: m.task, test: m.test, step: m.step }]);
+      return c.saveReproductionSteps(m.projectId, m.resultId, [
+        { task: m.task, test: m.test, step: m.step },
+      ]);
     case 'saveRecipeSteps':
       return c.saveReproductionSteps(m.projectId, m.resultId, m.steps);
     case 'suggestRecipe':
-      return c.suggestRecipe(m.projectId, m.resultId, m.tasks, Array.isArray(m.skip) ? m.skip.filter(x => typeof x === 'string') : [],
-        Array.isArray(m.fix) ? m.fix.filter(x => typeof x?.task === 'string' && typeof x?.test === 'string').slice(0, 200) : [], m.all === true);
+      return c.suggestRecipe(
+        m.projectId,
+        m.resultId,
+        m.tasks,
+        Array.isArray(m.skip)
+          ? m.skip.filter((x) => typeof x === 'string')
+          : [],
+        Array.isArray(m.fix)
+          ? m.fix
+            .filter((x) => typeof x?.task === 'string' && typeof x?.test === 'string')
+            .slice(0, 200)
+          : [],
+        m.all === true,
+      );
     case 'pickCopilotModel':
       try {
         await c.copilot.pickModel();
@@ -541,17 +596,26 @@ export async function handleMessage(
       if (Number.isSafeInteger(m.projectId)) loadDefense(c, m.projectId);
       return;
     case 'prepareDefense':
-      if (Number.isSafeInteger(m.projectId)) return prepareDefense(c, m.projectId, m.lang === 'fr' || m.lang === 'en' ? m.lang : config.language());
+      if (Number.isSafeInteger(m.projectId)) {
+        const lang = m.lang === 'fr' || m.lang === 'en' ? m.lang : config.language();
+        return prepareDefense(c, m.projectId, lang);
+      }
       return;
     case 'saveDefenseAnswer':
-      if (Number.isSafeInteger(m.projectId) && Number.isSafeInteger(m.id) && typeof m.answer === 'string') {
+      if (
+        Number.isSafeInteger(m.projectId)
+        && Number.isSafeInteger(m.id)
+        && typeof m.answer === 'string'
+      ) {
         return saveDefenseAnswer(c, m.projectId, m.id, m.answer);
       }
       return;
     case 'checkDefense':
       if (Number.isSafeInteger(m.projectId)) {
         return checkDefense(c, m.projectId, Array.isArray(m.answers)
-          ? m.answers.filter(a => Number.isSafeInteger(a?.id) && typeof a?.answer === 'string').slice(0, 20)
+          ? m.answers
+            .filter((a) => Number.isSafeInteger(a?.id) && typeof a?.answer === 'string')
+            .slice(0, 20)
           : []);
       }
       return;
@@ -591,12 +655,21 @@ export async function handleMessage(
       }
       return;
     case 'setBananaTheme':
-      return void (await vscode.workspace.getConfiguration('bananabox').update('bananaTheme', m.value === true, vscode.ConfigurationTarget.Global));
+      return void (await vscode.workspace
+        .getConfiguration('bananabox')
+        .update('bananaTheme', m.value === true, vscode.ConfigurationTarget.Global));
     case 'setDefenseReminders':
-      return void (await vscode.workspace.getConfiguration('bananabox').update('defenseReminders', m.value === true, vscode.ConfigurationTarget.Global));
-    case 'openSettings':
-      // Only the two setting searches the app offers; anything else falls back to the Bananabox filter.
-      return void (await vscode.commands.executeCommand('workbench.action.openSettings', ['bananabox.language', 'bananabox.timeFormat', 'bananabox.browserPath'].includes(m.query) ? m.query : 'bananabox'));
+      return void (await vscode.workspace
+        .getConfiguration('bananabox')
+        .update('defenseReminders', m.value === true, vscode.ConfigurationTarget.Global));
+    case 'openSettings': {
+      // Only the setting searches the app offers; anything else gets the filter.
+      const known = ['bananabox.language', 'bananabox.timeFormat', 'bananabox.browserPath'];
+      return void (await vscode.commands.executeCommand(
+        'workbench.action.openSettings',
+        known.includes(m.query) ? m.query : 'bananabox',
+      ));
+    }
     case 'copy':
       if (typeof m.text !== 'string') return;
       await vscode.env.clipboard.writeText(m.text);
@@ -630,7 +703,7 @@ export async function loadAvatars(
     batch = {};
   };
   await Promise.all(
-    (await c.avatars.due(wanted)).map(async login => {
+    (await c.avatars.due(wanted)).map(async (login) => {
       const value = await c.avatars.get(login);
       if (cached[login] === value) return;
       batch[login] = value;

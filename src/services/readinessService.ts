@@ -24,7 +24,10 @@ import type {
 
 const BINARY_EXTENSIONS = /\.(?:o|a|so|gch|dylib|exe|dll)$/i;
 
-/** A compiled artifact: object files and libraries by name, executables by their ELF or Mach-O header. */
+/**
+ * A compiled artifact: object files and libraries by name, executables by their
+ * ELF or Mach-O header.
+ */
 async function isBinaryArtifact(root: string, file: string): Promise<boolean> {
   if (BINARY_EXTENSIONS.test(file)) return true;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
@@ -114,8 +117,9 @@ export class ReadinessService implements vscode.Disposable {
   }
 
   /**
-   * `allowedFunctions` is the student's list and the subject's together; it may still be read from the subject
-   * while the other checks run, so it is awaited only when the functions are checked. `null`: the student turned the check off.
+   * `allowedFunctions` is the student's list and the subject's together. It may
+   * still be read from the subject while the other checks run, so it is awaited
+   * only when the functions are checked. `null`: the student turned the check off.
    */
   async check(
     id: number,
@@ -168,7 +172,10 @@ export class ReadinessService implements vscode.Disposable {
       vm.configured = plan.manual;
       vm.commit = before.commit;
       vm.detected = plan.detected;
-      vm.commands = [...plan.builds, ...plan.tests].map((c) => `${c.cwd && c.cwd !== '.' ? `${c.cwd}> ` : ''}${commandLabel(c.command)}`);
+      vm.commands = [...plan.builds, ...plan.tests].map((c) => {
+        const dir = c.cwd && c.cwd !== '.' ? `${c.cwd}> ` : '';
+        return `${dir}${commandLabel(c.command)}`;
+      });
       vm.taskCount = plan.makefiles.filter((m) => m.directory !== '.').length;
       vm.generatedOutputs = plan.generated;
 
@@ -339,7 +346,8 @@ export class ReadinessService implements vscode.Disposable {
         files: violations,
       });
 
-      // Tracked and untracked-but-not-ignored files: what a push carries. A binary listed in .gitignore is fine.
+      // Tracked and untracked files that git would not ignore: what a push carries.
+      // A binary listed in .gitignore is fine.
       const pushable = await projectFiles(root);
       vm.c = pushable.some((f) => /\.[ch]$/i.test(f));
       const binaries: string[] = [];

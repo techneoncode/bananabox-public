@@ -6,8 +6,7 @@ import type { spawn } from 'node:child_process';
 import { BrowserAuthError, browserArgs, captureChromium, detectBrowsers, findBrowser, isRedirectUrl } from '../auth/browser';
 import { releaseProfile } from '../auth/capture';
 
-// ───────── helpers: a fake Chromium speaking the DevTools pipe protocol (NUL-delimited JSON on fd 3 / fd 4) ─────────
-
+// Fake Chromium speaking the DevTools pipe protocol: NUL-delimited JSON on fd 3 and 4.
 interface FakeBrowser {
   spawnImpl: typeof spawn;
   /** Commands the extension sent. */
@@ -57,8 +56,6 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 const base = { executable: '/usr/bin/fake-chrome', profileDir: '/tmp/profile', url: 'https://login.microsoftonline.com/x/authorize?a=b', timeoutMs: 5_000 };
 const page = (url: string, targetId = 'T1') => ({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId, type: 'page', url } } });
 
-// ───────── isRedirectUrl ─────────
-
 test('isRedirectUrl matches only my.epitech.eu with a code or an error', () => {
   assert.equal(isRedirectUrl('https://my.epitech.eu/#code=abc&state=s'), true);
   assert.equal(isRedirectUrl('https://my.epitech.eu/?code=abc&state=s'), true);
@@ -69,8 +66,6 @@ test('isRedirectUrl matches only my.epitech.eu with a code or an error', () => {
   assert.equal(isRedirectUrl('https://login.microsoftonline.com/x/authorize?code=abc'), false);
   assert.equal(isRedirectUrl('not a url'), false);
 });
-
-// ───────── findBrowser ─────────
 
 test('findBrowser honours the override, then searches the platform candidates in order', () => {
   const exists = (set: string[]) => (p: string) => set.includes(p);
@@ -94,8 +89,6 @@ test('browserArgs: visible window is an app window; headless is invisible; both 
   const hidden = browserArgs({ profileDir: '/p', url: 'https://x/y', headless: true });
   assert.ok(hidden.includes('--headless=new') && hidden.includes('https://x/y') && !hidden.some((a) => a.startsWith('--app')));
 });
-
-// ───────── captureChromium ─────────
 
 test('captures the redirect from a target URL change and closes the browser gracefully', async () => {
   const b = fakeBrowser();
@@ -192,8 +185,6 @@ test('tolerates frames split across chunks and garbage between messages', async 
   (child.stdio[4] as PassThrough).write(raw.slice(20));
   assert.equal(await result, 'https://my.epitech.eu/#code=SPLIT&state=s');
 });
-
-// ───────── detectBrowsers / releaseProfile ─────────
 
 test('detectBrowsers lists one entry per installed browser, plus a custom path', () => {
   const linux = { platform: 'linux' as const, env: { PATH: '/usr/bin' }, home: '/home/a' };

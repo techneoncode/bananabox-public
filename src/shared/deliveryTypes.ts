@@ -110,15 +110,9 @@ export interface ReadinessVM {
   taskCount?: number;
   generatedOutputs?: string[];
   inheritedForbiddenFunctions?: string[];
-  /**
-   * Functions called that neither the project provides nor the allowed list
-   * names, once each.
-   */
+  /** Functions called that neither the project nor the allowed list names, once each. */
   disallowed?: string[];
-  /**
-   * How many names the allowed list held when checked (custom and subject
-   * together).
-   */
+  /** How many allowed names were held when checked (custom and subject). */
   allowedCount?: number;
   commandSource?: 'manual' | 'grader' | 'repository';
   /** The project holds C sources (style, functions and binary checks apply). */
@@ -129,8 +123,21 @@ export interface ReadinessVM {
 /** One grader test replayed locally. */
 export interface TestRunVM {
   name: string;
-  /** `mismatch`: the grader passed this test but the recipe's expectation fails: the recipe is wrong, not the code. */
-  status: 'pending' | 'running' | 'passed' | 'failed' | 'mismatch' | 'ran' | 'error' | 'cancelled' | 'needsCommand' | 'needsEnv';
+  /**
+   * `mismatch`: the grader passed this test but the recipe's expectation
+   * fails, so the recipe is wrong, not the code.
+   */
+  status:
+    | 'pending'
+    | 'running'
+    | 'passed'
+    | 'failed'
+    | 'mismatch'
+    | 'ran'
+    | 'error'
+    | 'cancelled'
+    | 'needsCommand'
+    | 'needsEnv';
   command: string | null;
   source: TestStep['source'] | null;
   needsEnv?: string;

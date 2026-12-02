@@ -4,8 +4,6 @@ import { applyPalette } from '../palette';
 
 type Child = Node | string | number | false | null | undefined;
 
-// ───────────── navigation: the only way screens of the sidebar app move ─────────────
-
 /** Shows a bottom tab. Tapping the tab already shown pops it back to its root, as phone apps do. */
 export function switchTab(ctx: Ctx, tab: AppTab): void {
   const ui = ctx.ui;
@@ -49,8 +47,6 @@ export function popProject(ctx: Ctx): void {
   ctx.rerender();
 }
 
-// ───────────── building blocks: one look for every screen ─────────────
-
 export interface AppBarOptions {
   title: Child;
   /** Shown left of the title; the label names where it goes. */
@@ -71,7 +67,10 @@ export function appBar(o: AppBarOptions): HTMLElement {
   }
   return h('header.ab', { class: o.large ? 'ab-large' : '' },
     h('div.ab-row',
-      o.back ? h('button.ab-back', { type: 'button', onclick: o.back.onclick, 'aria-label': o.back.label }, icon('chevron-left'), h('span.ellipsis', o.back.label)) : null,
+      o.back
+        ? h('button.ab-back', { type: 'button', onclick: o.back.onclick, 'aria-label': o.back.label },
+          icon('chevron-left'), h('span.ellipsis', o.back.label))
+        : null,
       !o.large ? h('h1.ab-title.ellipsis', o.title) : h('span.spacer'),
       o.actions?.length ? h('div.ab-actions', ...o.actions) : null),
     o.large ? h('h1.ab-big', o.title) : null,
@@ -116,10 +115,18 @@ export function listGroup(title: Child, ...rows: Child[]): HTMLElement {
 }
 
 /** Large segmented switch (columns, modes). */
-export function segmented<T extends string>(label: string, options: Array<{ id: T; label: Child; count?: number }>, value: T, onChange: (id: T) => void): HTMLElement {
+export function segmented<T extends string>(
+  label: string,
+  options: Array<{ id: T; label: Child; count?: number }>,
+  value: T,
+  onChange: (id: T) => void,
+): HTMLElement {
   return h('div.segl', { role: 'tablist', 'aria-label': label },
     ...options.map(o => h('button.segl-opt', {
-      type: 'button', role: 'tab', 'aria-selected': String(o.id === value), class: o.id === value ? 'on' : '',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': String(o.id === value),
+      class: o.id === value ? 'on' : '',
       onclick: () => onChange(o.id),
     }, h('span', o.label), o.count != null ? h('span.segl-count', String(o.count)) : null)));
 }

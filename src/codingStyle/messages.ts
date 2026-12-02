@@ -1,4 +1,3 @@
-
 /**
  * French wording for the messages of the Banana plugin and of the Makefile
  * checks. A message with no entry stays as epiclang wrote it.
@@ -125,56 +124,64 @@ const OPERANDS_FR: Array<[RegExp, string]> = [
 const WORDS_FR: Record<string, string> = { before: 'avant', after: 'après' };
 
 /** The message in the given language; unknown messages are returned unchanged. */
-export function translateMessage(message: string, language: 'en' | 'fr'): string {
-    if (language !== 'fr') return message;
-    const exact = EXACT_FR[message];
-    if (exact) return exact;
-    for (const [pattern, replacement] of PATTERNS_FR) {
-        if (!pattern.test(message)) continue;
-        return message.replace(pattern, replacement)
-            .replace(/^espace manquant (before|after) (.+)$/, (_, side: string, operand: string) => {
-                const hit = OPERANDS_FR.find(([re]) => re.test(operand));
-                return `espace manquant ${WORDS_FR[side]} ${hit ? operand.replace(hit[0], hit[1]) : operand}`;
-            });
-    }
-    return message;
+export function translateMessage(
+  message: string,
+  language: 'en' | 'fr',
+): string {
+  if (language !== 'fr') return message;
+  const exact = EXACT_FR[message];
+  if (exact) return exact;
+  for (const [pattern, replacement] of PATTERNS_FR) {
+    if (!pattern.test(message)) continue;
+    return message.replace(pattern, replacement)
+      .replace(/^espace manquant (before|after) (.+)$/, (_, side: string, operand: string) => {
+        const hit = OPERANDS_FR.find(([re]) => re.test(operand));
+        const shown = hit ? operand.replace(hit[0], hit[1]) : operand;
+        return `espace manquant ${WORDS_FR[side]} ${shown}`;
+      });
+  }
+  return message;
 }
 
 /** The message in the language of the extension (`bananabox.language`, else the editor's). */
 export function styleLanguage(): 'en' | 'fr' {
-    try {
-        // Loaded on demand so pure helpers stay usable without the editor.
-        const vscode = require('vscode') as typeof import('vscode');
-        const setting = vscode.workspace.getConfiguration?.('bananabox')
-            ?.get?.<string>('language') ?? 'auto';
-        return setting === 'fr'
-            || (setting !== 'en'
-                && (vscode.env?.language ?? '').toLowerCase().startsWith('fr'))
-            ? 'fr'
-            : 'en';
-    } catch {
-        return 'en';
-    }
+  try {
+    // Loaded on demand so pure helpers stay usable without the editor.
+    const vscode = require('vscode') as typeof import('vscode');
+    const setting = vscode.workspace.getConfiguration?.('bananabox')
+      ?.get?.<string>('language') ?? 'auto';
+    return setting === 'fr'
+      || (setting !== 'en'
+        && (vscode.env?.language ?? '').toLowerCase().startsWith('fr'))
+      ? 'fr'
+      : 'en';
+  } catch {
+    return 'en';
+  }
 }
 
 /** The level tag (`[Unauthorized]`) in the language of the extension. */
 export function styleLevel(level: string): string {
-    return level === 'Unauthorized' && styleLanguage() === 'fr' ? 'Non autorisée' : level;
+  const unauthorized = level === 'Unauthorized' && styleLanguage() === 'fr';
+  return unauthorized ? 'Non autorisée' : level;
 }
 
 export function styleMessage(message: string): string {
-    return translateMessage(message, styleLanguage());
+  return translateMessage(message, styleLanguage());
 }
 
 /**
  * UI text of the coding style module. `text` is the English template with
  * `{name}` placeholders; `UI_FR` (keyed by that template) holds the French one.
  */
-export function ui(text: string, params?: Record<string, string | number>): string {
-    const template = styleLanguage() === 'fr' ? UI_FR[text] ?? text : text;
-    return params
-        ? template.replace(/\{(\w+)\}/g, (_, k: string) => String(params[k] ?? `{${k}}`))
-        : template;
+export function ui(
+  text: string,
+  params?: Record<string, string | number>,
+): string {
+  const template = styleLanguage() === 'fr' ? UI_FR[text] ?? text : text;
+  return params
+    ? template.replace(/\{(\w+)\}/g, (_, k: string) => String(params[k] ?? `{${k}}`))
+    : template;
 }
 
 /** Phrases of the appearance page's HTML and script, replaced as they are written there. */
@@ -211,8 +218,8 @@ const PAGE_FR: Array<[string, string]> = [
 
 /** The appearance page in the language of the extension. */
 export function localizeHtml(html: string): string {
-    if (styleLanguage() !== 'fr') return html;
-    return PAGE_FR.reduce((out, [en, fr]) => out.split(en).join(fr), html);
+  if (styleLanguage() !== 'fr') return html;
+  return PAGE_FR.reduce((out, [en, fr]) => out.split(en).join(fr), html);
 }
 
 export const UI_FR: Record<string, string> = {

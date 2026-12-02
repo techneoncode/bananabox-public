@@ -71,7 +71,10 @@ export interface ListEntry {
   label: string | null;
   reason: string | null;
   features: RemoteFeature[];
-  /** The email of the admin who banned, or `root`; the banned user sees it only when `anonymous` is false. */
+  /**
+   * The email of the admin who banned, or `root`. The banned user sees it only
+   * when `anonymous` is false.
+   */
   banned_by: string | null;
   anonymous: boolean;
   created_at: number;
@@ -110,7 +113,15 @@ export interface AdminErrorInfo {
   message: string;
 }
 
-export type ReleaseStep = 'reading' | 'account' | 'creating' | 'uploading' | 'policy' | 'apiJson' | 'done' | 'error';
+export type ReleaseStep =
+  | 'reading'
+  | 'account'
+  | 'creating'
+  | 'uploading'
+  | 'policy'
+  | 'apiJson'
+  | 'done'
+  | 'error';
 
 export interface ReleaseState {
   step: ReleaseStep;
@@ -144,13 +155,35 @@ export type AdminWebviewMessage =
   | { type: 'login'; email: string; password: string }
   | { type: 'logout' }
   | { type: 'refresh' }
-  | { type: 'ban'; name: string; scope: BanScope; reason?: string; features: RemoteFeature[]; anonymous?: boolean; label?: string; expiresAt?: number | null }
-  | { type: 'updateBan'; id: number; features?: RemoteFeature[]; reason?: string; anonymous?: boolean; expiresAt?: number | null }
+  | {
+      type: 'ban';
+      name: string;
+      scope: BanScope;
+      reason?: string;
+      features: RemoteFeature[];
+      anonymous?: boolean;
+      label?: string;
+      expiresAt?: number | null;
+    }
+  | {
+      type: 'updateBan';
+      id: number;
+      features?: RemoteFeature[];
+      reason?: string;
+      anonymous?: boolean;
+      expiresAt?: number | null;
+    }
   | { type: 'unban'; id: number }
   | { type: 'authorize'; name: string; reason?: string }
   | { type: 'unauthorize'; id: number }
   | { type: 'setPolicy'; lens_active?: boolean; my_api_active?: boolean }
-  | { type: 'publishRelease'; file: string; data: string; notes?: string; clionData?: string }
+  | {
+      type: 'publishRelease';
+      file: string;
+      data: string;
+      notes?: string;
+      clionData?: string;
+    }
   | { type: 'rootUnlock'; token: string }
   | { type: 'rootLock' }
   | { type: 'createAdmin'; email: string; whoami: string; password: string }

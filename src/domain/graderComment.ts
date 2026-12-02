@@ -1,7 +1,8 @@
 /**
- * Reads the `comment` MyEpitech attaches to each grader test (`FullSkillReport.tests[].comment`).
- * The grader never prints the command it ran, so this is the only ground truth for what it
- * expected and what it observed. Nothing here is guessed: unknown shapes stay `other`.
+ * Reads the `comment` MyEpitech attaches to each grader test
+ * (`FullSkillReport.tests[].comment`). The grader never prints the command it
+ * ran, so this is the only ground truth for what it expected and what it
+ * observed. Nothing here is guessed: unknown shapes stay `other`.
  */
 
 export interface ObservedRun {
@@ -12,7 +13,7 @@ export interface ObservedRun {
 
 export interface TestOracle {
   kind: 'passed' | 'output' | 'exit' | 'timeout' | 'crash' | 'other';
-  /** Regex the tester's output had to match (applies to the tester, not always to the binary). */
+  /** Regex the tester's output had to match, which is not always the binary's. */
   pattern?: string;
   /** What the tester printed instead. */
   actual?: string;
@@ -46,11 +47,22 @@ export function parseTestComment(comment: string, passed = false): TestOracle {
   const output = OUTPUT.exec(message);
   if (output) {
     const observed = parseEpilog(output[2]);
-    return { kind: 'output', pattern: output[1], actual: output[2], ...(observed ? { observed } : {}), message };
+    return {
+      kind: 'output',
+      pattern: output[1],
+      actual: output[2],
+      ...(observed ? { observed } : {}),
+      message,
+    };
   }
   const exit = EXIT.exec(message);
   if (exit) {
-    return { kind: 'exit', expectedExit: Number(exit[1]), observed: { exit: Number(exit[2]) }, message };
+    return {
+      kind: 'exit',
+      expectedExit: Number(exit[1]),
+      observed: { exit: Number(exit[2]) },
+      message,
+    };
   }
   const timeout = TIMEOUT.exec(message);
   if (timeout) return { kind: 'timeout', timeoutSeconds: Number(timeout[1]), message };
@@ -58,14 +70,15 @@ export function parseTestComment(comment: string, passed = false): TestOracle {
   return { kind: 'other', message };
 }
 
-/** Internal test id the grader sometimes appends: `Test with -h argument (test_usage_h_arg)`. */
+/** Internal id the grader sometimes appends: `Test with -h argument (test_usage_h_arg)`. */
 export function testId(name: string): string {
   const m = /\(([A-Za-z_][\w-]*)\)\s*$/.exec(name);
   return m ? m[1] : name.trim();
 }
 
-/** Flags hinted by a test id (`test_g_flag` gives `-g`, `test_usage_h_arg` gives `-h`). */
+/** Flags hinted by a test id (`test_g_flag` gives `-g`, `test_usage_h_arg` `-h`). */
 export function flagHints(name: string): string[] {
   const id = testId(name);
-  return [...id.matchAll(/(?:^|_)([a-zA-Z])_(?:flag|arg|option)\b/g)].map(m => `-${m[1]}`);
+  return [...id.matchAll(/(?:^|_)([a-zA-Z])_(?:flag|arg|option)\b/g)]
+    .map(m => `-${m[1]}`);
 }

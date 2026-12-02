@@ -6,9 +6,15 @@ test('API contract: auth, pagination beyond ten pages, grader and credential bou
   const original = globalThis.fetch;
   let unauthorized = 0;
   const calls: Array<{ url: URL; init?: RequestInit }> = [];
-  const client = new EpitechClient({ baseUrl: () => 'https://my.epitech.eu', token: () => 'test-only', onUnauthorized: () => unauthorized++, userAgent: 'bananabox-test' });
+  const client = new EpitechClient({
+    baseUrl: () => 'https://my.epitech.eu',
+    token: () => 'test-only',
+    onUnauthorized: () => unauthorized++,
+    userAgent: 'bananabox-test',
+  });
   globalThis.fetch = async (input, init) => {
-    const url = new URL(String(input)); calls.push({ url, init });
+    const url = new URL(String(input));
+    calls.push({ url, init });
     if (url.pathname.endsWith('/projects')) {
       const page = Number(url.searchParams.get('page'));
       return Response.json({ data: [{ id: page }], meta: { hasNext: page < 12 } });
@@ -24,7 +30,10 @@ test('API contract: auth, pagination beyond ten pages, grader and credential bou
     assert.equal(exchange.init?.method, 'POST');
     assert.equal((exchange.init?.headers as Record<string, string>).Authorization, 'Bearer microsoft-test');
     assert.equal(exchange.init?.redirect, 'error');
-    globalThis.fetch = async (input, init) => { calls.push({ url: new URL(String(input)), init }); return Response.json({ access_token: 'A2', refresh_token: 'R2' }); };
+    globalThis.fetch = async (input, init) => {
+      calls.push({ url: new URL(String(input)), init });
+      return Response.json({ access_token: 'A2', refresh_token: 'R2' });
+    };
     assert.deepEqual(await client.refreshSession('R1'), { access_token: 'A2', refresh_token: 'R2' });
     const refresh = calls.at(-1)!;
     assert.equal(refresh.url.pathname, '/api/auth/refresh');
@@ -36,7 +45,10 @@ test('API contract: auth, pagination beyond ten pages, grader and credential bou
     globalThis.fetch = async () => Response.json({}, { status: 401 });
     await assert.rejects(client.refreshSession('R1'));
     assert.equal(unauthorized, 0); // a refused refresh must not trigger the global "expired" handler
-    globalThis.fetch = async (input, init) => { calls.push({ url: new URL(String(input)), init }); return Response.json({ access_token: 'exchanged' }); };
+    globalThis.fetch = async (input, init) => {
+      calls.push({ url: new URL(String(input)), init });
+      return Response.json({ access_token: 'exchanged' });
+    };
     await client.projectDetail(3227, { schoolYear: 2026, unitCode: 'G-CPE-100', instanceCode: 'STG-1' });
     assert.equal(calls.at(-1)?.url.pathname, '/api/units/2026/G-CPE-100/STG-1/projects/3227');
     await client.startGrader({ year: 2026, unitCode: 'G-CPE-100', instanceCode: 'STG-1', projectId: 3227, registrationId: 35569 });

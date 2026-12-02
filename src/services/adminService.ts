@@ -40,6 +40,7 @@ export class AdminService {
   private async stored(): Promise<StoredSession | undefined> {
     const raw = await this.secrets.get(SESSION_KEY);
     if (!raw) return undefined;
+
     try {
       const value = JSON.parse(raw) as StoredSession;
       if (typeof value.token === 'string' && value.expiresAt > Date.now()) return value;
@@ -54,10 +55,19 @@ export class AdminService {
   }
 
   async login(email: string, password: string): Promise<AdminSession> {
-    const data = await this.request<{ token: string; expires_at: number; email: string; whoami: string | null }>(
-      'POST', '/v1/admin/login', { email, password }, undefined,
-    );
-    const session: StoredSession = { token: data.token, email: data.email, whoami: data.whoami ?? null, expiresAt: data.expires_at };
+    const data = await this.request<{
+      token: string;
+      expires_at: number;
+      email: string;
+      whoami: string | null;
+    }>('POST', '/v1/admin/login', { email, password }, undefined);
+
+    const session: StoredSession = {
+      token: data.token,
+      email: data.email,
+      whoami: data.whoami ?? null,
+      expiresAt: data.expires_at,
+    };
     await this.secrets.store(SESSION_KEY, JSON.stringify(session));
     return { email: session.email, whoami: session.whoami, expiresAt: session.expiresAt };
   }
@@ -66,7 +76,9 @@ export class AdminService {
   async logout(): Promise<void> {
     const current = await this.stored();
     await this.secrets.delete(SESSION_KEY);
-    if (current) await this.request('POST', '/v1/admin/logout', undefined, current.token).catch(() => undefined);
+    if (current) {
+      await this.request('POST', '/v1/admin/logout', undefined, current.token).catch(() => undefined);
+    }
   }
 
   /** Drops the local session without calling the server (the account lost admin access). */
@@ -82,16 +94,36 @@ export class AdminService {
       this.authed<AdminPolicy>('GET', '/v1/policy'),
       this.authed<{ items: UpdateEntry[] }>('GET', `/v1/updates?limit=${RECENT_UPDATES}`),
     ]);
-    return { stats, banned: banned.items, authorized: authorized.items, policy, updates: updates.items, fetchedAt: Date.now() };
+    return {
+      stats,
+      banned: banned.items,
+      authorized: authorized.items,
+      policy,
+      updates: updates.items,
+      fetchedAt: Date.now(),
+    };
   }
 
   /** `expiresAt` (epoch ms) makes the ban temporary; absent or null keeps it until lifted. */
-  ban(ban: { name: string; scope: BanScope; features: RemoteFeature[]; reason?: string; anonymous?: boolean; label?: string; expiresAt?: number | null }): Promise<ListEntry> {
+  ban(ban: {
+    name: string;
+    scope: BanScope;
+    features: RemoteFeature[];
+    reason?: string;
+    anonymous?: boolean;
+    label?: string;
+    expiresAt?: number | null;
+  }): Promise<ListEntry> {
     const { reason, label, expiresAt, ...rest } = ban;
-    return this.authed('POST', '/v1/banned', { ...rest, ...(reason && { reason }), ...(label && { label }), ...(typeof expiresAt === 'number' && { expires_at: expiresAt }) });
+    return this.authed('POST', '/v1/banned', {
+      ...rest,
+      ...(reason && { reason }),
+      ...(label && { label }),
+      ...(typeof expiresAt === 'number' && { expires_at: expiresAt }),
+    });
   }
 
-  // Root endpoints: the Cloudflare root token is passed by the caller for each request and never stored.
+  // The root token is passed in for each call and is never stored.
 
   async admins(root: string): Promise<AdminAccount[]> {
     return (await this.request<{ items: AdminAccount[] }>('GET', '/v1/admins', undefined, root)).items;
@@ -110,9 +142,17 @@ export class AdminService {
   }
 
   /** `expiresAt`: a new end (epoch ms), null to make the ban permanent, undefined to keep it. */
-  updateBan(id: number, change: { features?: RemoteFeature[]; reason?: string; anonymous?: boolean; expiresAt?: number | null }): Promise<ListEntry> {
+  updateBan(id: number, change: {
+    features?: RemoteFeature[];
+    reason?: string;
+    anonymous?: boolean;
+    expiresAt?: number | null;
+  }): Promise<ListEntry> {
     const { expiresAt, ...rest } = change;
-    return this.authed('PUT', `/v1/banned/${id}`, { ...rest, ...(expiresAt !== undefined && { expires_at: expiresAt }) });
+    return this.authed('PUT', `/v1/banned/${id}`, {
+      ...rest,
+      ...(expiresAt !== undefined && { expires_at: expiresAt }),
+    });
   }
 
   unban(id: number): Promise<unknown> {
@@ -136,6 +176,7 @@ export class AdminService {
   private async authed<T>(method: string, path: string, body?: unknown): Promise<T> {
     const current = await this.stored();
     if (!current) throw new AdminError(401, 'session_expired', 'The admin session expired.');
+
     try {
       return await this.request<T>(method, path, body, current.token);
     } catch (error) {
@@ -147,7 +188,12 @@ export class AdminService {
     }
   }
 
-  private async request<T>(method: string, path: string, body: unknown, token: string | undefined): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    token: string | undefined,
+  ): Promise<T> {
     let response: Response;
     try {
       response = await this.fetcher(this.baseUrl + path, {
@@ -165,13 +211,23 @@ export class AdminService {
     } catch (error) {
       throw new AdminError(0, 'network', error instanceof Error ? error.message : String(error));
     }
-    let envelope: { ok?: boolean; data?: unknown; error?: { code?: string; message?: string } } | undefined;
+
+    let envelope: {
+      ok?: boolean;
+      data?: unknown;
+      error?: { code?: string; message?: string };
+    } | undefined;
     try {
       envelope = await response.json() as typeof envelope;
     } catch {}
+
     if (envelope?.ok === true) return envelope.data as T;
     if (envelope?.ok === false && envelope.error) {
-      throw new AdminError(response.status, envelope.error.code ?? 'bad_response', envelope.error.message ?? `HTTP ${response.status}`);
+      throw new AdminError(
+        response.status,
+        envelope.error.code ?? 'bad_response',
+        envelope.error.message ?? `HTTP ${response.status}`,
+      );
     }
     throw new AdminError(response.status, 'bad_response', `Unexpected response (HTTP ${response.status}).`);
   }

@@ -92,7 +92,9 @@ export async function cloneProject(c: Controller, projectId?: number) {
     canSelectMany: false,
     defaultUri: vscode.Uri.file(startDir),
     openLabel: tr('Clone here'),
-    title: tr('Choose the folder to clone “{name}” into', { name: project.name }),
+    title: tr('Choose the folder to clone “{name}” into', {
+      name: project.name,
+    }),
   });
   if (!parent?.[0]) return;
 
@@ -102,7 +104,9 @@ export async function cloneProject(c: Controller, projectId?: number) {
     const folderName = await vscode.window.showInputBox({
       title: tr('Bananabox · Folder name'),
       value: repoFolderName(project.repoLink),
-      prompt: tr('The repository will be cloned into {path}', { path: parent[0].fsPath }),
+      prompt: tr('The repository will be cloned into {path}', {
+        path: parent[0].fsPath,
+      }),
       validateInput: (v) =>
         !v.trim() || /^\.{1,2}$/.test(v.trim()) || /[\\/:*?"<>|]/.test(v)
           ? tr('Invalid folder name.')
@@ -157,11 +161,12 @@ export async function cloneProject(c: Controller, projectId?: number) {
   await c.afterClone(project.name, target);
 }
 
-/**
- * Opens a cloned (or already present) folder according to `bananabox.afterClone`,
- * asking in a modal by default.
- */
-export async function afterClone(c: Controller, name: string, folder: string) {
+/** Opens a folder as `bananabox.afterClone` says, asking by default. */
+export async function afterClone(
+  c: Controller,
+  name: string,
+  folder: string,
+) {
   const hasFolders = (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
   const setting = config.afterClone();
   const action = setting === 'ask'
@@ -186,7 +191,7 @@ export async function afterClone(c: Controller, name: string, folder: string) {
   }
 }
 
-/** Points Bananabox at a copy of the repository already on disk, so it is not cloned again. */
+/** Points Bananabox at a repository copy already on disk, so it is not cloned again. */
 export async function locateRepo(c: Controller, projectId: number) {
   const project = c.projects.get(projectId);
   if (!project) return;
@@ -208,7 +213,10 @@ export async function locateRepo(c: Controller, projectId: number) {
   if (!matches) {
     const useAnyway = tr('Use anyway');
     const answer = await vscode.window.showWarningMessage(
-      tr('{path} is not a clone of the repository of “{name}”.', { path: folder, name: project.name }),
+      tr('{path} is not a clone of the repository of “{name}”.', {
+        path: folder,
+        name: project.name,
+      }),
       { modal: true },
       useAnyway,
     );

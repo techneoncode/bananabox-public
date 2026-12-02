@@ -56,7 +56,14 @@ export async function extractText(
             out += ' ';
           }
         }
-        if (str) prev = { x: item.transform[4], y: item.transform[5], w: item.width, h: item.height || Math.abs(item.transform[3]) };
+        if (str) {
+          prev = {
+            x: item.transform[4],
+            y: item.transform[5],
+            w: item.width,
+            h: item.height || Math.abs(item.transform[3]),
+          };
+        }
         out += str + (item.hasEOL ? '\n' : '');
       }
       out += '\n';

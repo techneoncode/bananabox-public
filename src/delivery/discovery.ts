@@ -53,7 +53,7 @@ const makeCommand = (project: MakeProject, target?: string): LocalCommand => ({
 
 const sourceFile = (file: string) => /\.(?:c|h|cpp|cc|hpp)$/i.test(file);
 
-/** Read Make variables and target names statically: never evaluate shell(), includes or recipes. */
+/** Reads Make variables and targets statically: no shell(), includes or recipes. */
 export function parseMakefile(text: string): {
   targets: string[];
   name: string | null;
@@ -363,14 +363,17 @@ export function matchTask(
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-/** Only extract simple, literal command lines. Anything involving shell operators is left to local recipes. */
+/** Only simple, literal command lines; anything with shell operators is skipped. */
 export function traceCommands(trace: string): string[][] {
   const out: string[][] = [];
   for (let line of trace.replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
     line = line
       .trim()
       .replace(/^(?:~\/\.>|\$|>)\s*/, '')
-      .replace(/^#\s*(?:Executing|Running|Building|Compiling)(?:\s+with)?\s*:?\s*/i, '');
+      .replace(
+        /^#\s*(?:Executing|Running|Building|Compiling)(?:\s+with)?\s*:?\s*/i,
+        '',
+      );
     if (!line || /[|<>`]|\$\(/.test(line)) continue;
 
     for (const segment of splitCommandChain(line)) {
@@ -386,7 +389,10 @@ export function traceCommands(trace: string): string[][] {
   return out;
 }
 
-function tracedMake(task: TestTask, project: MakeProject): LocalCommand | null {
+function tracedMake(
+  task: TestTask,
+  project: MakeProject,
+): LocalCommand | null {
   for (const argv of traceCommands(task.trace)) {
     if (basename(argv[0]) !== 'make') continue;
 
@@ -475,7 +481,7 @@ export async function inferRecipe(
   const target = TEST_TARGETS.find((t) => project.targets.includes(t));
   if (target) {
     return {
-      recipe: { ...makeCommand(project, target) },
+      recipe: makeCommand(project, target),
       mode: 'tests',
       detected: true,
     };
@@ -492,5 +498,5 @@ export async function inferRecipe(
       }
     } catch {}
   }
-  return { recipe: { ...build }, mode: 'build', detected: true };
+  return { recipe: build, mode: 'build', detected: true };
 }

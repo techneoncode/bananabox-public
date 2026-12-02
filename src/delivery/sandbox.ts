@@ -1,9 +1,20 @@
-import { chmod, lstat, mkdir, mkdtemp, readdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SetupOp } from '../domain/sandboxSetup';
 
-const exists = async (path: string) => lstat(path).then(s => s, () => null);
+const exists = (path: string) => lstat(path).catch(() => null);
 
 /**
  * Walks `path` from the sandbox root, creating missing folders, and refuses any existing
@@ -14,8 +25,12 @@ async function folders(root: string, parts: string[]): Promise<string> {
   for (const part of parts) {
     current = join(current, part);
     const stat = await exists(current);
-    if (stat?.isSymbolicLink()) throw new Error(`setup: ${part} is a symlink, steps do not follow links.`);
-    if (stat && !stat.isDirectory()) throw new Error(`setup: ${part} is not a folder.`);
+    if (stat?.isSymbolicLink()) {
+      throw new Error(`setup: ${part} is a symlink, steps do not follow links.`);
+    }
+    if (stat && !stat.isDirectory()) {
+      throw new Error(`setup: ${part} is not a folder.`);
+    }
     if (!stat) await mkdir(current);
   }
   return current;
@@ -25,7 +40,9 @@ async function folders(root: string, parts: string[]): Promise<string> {
 async function place(root: string, path: string): Promise<string> {
   const parts = path.split('/');
   const full = join(await folders(root, parts.slice(0, -1)), parts[parts.length - 1]);
-  if ((await exists(full))?.isSymbolicLink()) throw new Error(`setup: ${path} is a symlink, steps do not follow links.`);
+  if ((await exists(full))?.isSymbolicLink()) {
+    throw new Error(`setup: ${path} is a symlink, steps do not follow links.`);
+  }
   return full;
 }
 
@@ -38,11 +55,15 @@ export async function applySetup(root: string, ops: readonly SetupOp[]): Promise
       await writeFile(await place(root, op.write), op.text ?? '');
     } else if ('chmod' in op) {
       const full = await place(root, op.chmod);
-      if (!(await exists(full))) throw new Error(`setup: ${op.chmod} does not exist.`);
+      if (!(await exists(full))) {
+        throw new Error(`setup: ${op.chmod} does not exist.`);
+      }
       await chmod(full, parseInt(op.mode, 8));
     } else if ('symlink' in op) {
       const full = await place(root, op.symlink);
-      if (await exists(full)) throw new Error(`setup: ${op.symlink} already exists.`);
+      if (await exists(full)) {
+        throw new Error(`setup: ${op.symlink} already exists.`);
+      }
       await symlink(op.target, full);
     } else {
       const full = await place(root, op.touch);
@@ -60,7 +81,8 @@ export async function removeSandbox(dir: string): Promise<void> {
     if (!stat || stat.isSymbolicLink()) return;
     if (stat.isDirectory()) {
       await chmod(path, 0o700).catch(() => undefined);
-      for (const entry of await readdir(path).catch(() => [] as string[])) await walk(join(path, entry));
+      const entries = await readdir(path).catch(() => [] as string[]);
+      for (const entry of entries) await walk(join(path, entry));
     } else {
       await chmod(path, 0o600).catch(() => undefined);
     }

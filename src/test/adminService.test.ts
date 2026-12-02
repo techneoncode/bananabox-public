@@ -18,7 +18,13 @@ function setup(answer: (call: Call) => Response | Promise<Response>) {
     delete: async (key: string) => { store.delete(key); },
   } as unknown as vscode.SecretStorage;
   const fetcher = (async (url: string, init: RequestInit) => {
-    const call = { method: init.method!, path: new URL(url).pathname + new URL(url).search, auth: new Headers(init.headers).get('Authorization'), body: init.body ? JSON.parse(String(init.body)) : undefined };
+    const parsed = new URL(url);
+    const call = {
+      method: init.method!,
+      path: parsed.pathname + parsed.search,
+      auth: new Headers(init.headers).get('Authorization'),
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+    };
     calls.push(call);
     return answer(call);
   }) as unknown as typeof fetch;

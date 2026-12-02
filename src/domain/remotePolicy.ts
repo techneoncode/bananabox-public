@@ -25,7 +25,7 @@ export interface BanDetail {
   by?: string | null;
   /** When the ban started, in epoch milliseconds. */
   since?: number;
-  /** When a temporary ban ends, in epoch milliseconds; null or absent for a permanent ban. */
+  /** When a temporary ban ends, in epoch milliseconds. Absent or null: permanent. */
   until?: number | null;
 }
 
@@ -34,10 +34,16 @@ export interface BannedEntry extends BanDetail {
   user: string;
 }
 
-/** `user` is the former OS account-name fragment; `uid` is one person, by the id of their OS account. */
+/**
+ * `user` is an OS account-name fragment; `uid` is one person, by the id of
+ * their OS account.
+ */
 export type BanScope = 'user' | 'uid' | 'promotion' | 'campus';
 
-/** One person (`uid`), a whole promotion (`2027` or `cursus:2027`) or campus, and the features it loses. */
+/**
+ * One person (`uid`), a whole promotion (`2027` or `cursus:2027`) or campus,
+ * and the features it loses.
+ */
 export interface BannedGroup extends BanDetail {
   scope: 'uid' | 'promotion' | 'campus';
   value: string;
@@ -81,9 +87,9 @@ export interface RemoteStatus {
     | 'error';
   updateProgress?: { receivedBytes: number; totalBytes?: number };
   updateError?: string;
-  /** The installed update is about to restart Bananabox: when, and how many times it can still be postponed. */
+  /** Restart pending: when, and how many times it can still be postponed. */
   restart?: { at: number; version: string; postponesLeft: number };
-  /** What changed between the installed and the required version; only while an update is required. */
+  /** Changes up to the required version; only while an update is required. */
   changelog?: { state: 'loading' | 'ready' | 'failed'; entries: ChangelogEntry[] };
   uninstall?: 'uninstalling' | 'uninstalled' | 'error';
   uninstallError?: string;
@@ -210,8 +216,8 @@ const isBannedEntry = (value: unknown): value is BannedEntry => {
 
 const isBannedGroup = (value: unknown): value is BannedGroup => {
   const entry = value as Partial<BannedGroup> | null;
-  return (entry?.scope === 'uid' || entry?.scope === 'promotion' || entry?.scope === 'campus')
-    && typeof entry.value === 'string'
+  return ['uid', 'promotion', 'campus'].includes(entry?.scope as string)
+    && typeof entry?.value === 'string'
     && isBanDetail(entry);
 };
 
@@ -283,7 +289,9 @@ export function matchesGroup(
   group: Pick<BannedGroup, 'scope' | 'value'>,
   identity: Identity,
 ): boolean {
-  if (group.scope === 'uid') return !!identity.userId && identity.userId === group.value;
+  if (group.scope === 'uid') {
+    return !!identity.userId && identity.userId === group.value;
+  }
   if (group.scope === 'campus') {
     return identity.campus !== null && fold(identity.campus) === fold(group.value);
   }

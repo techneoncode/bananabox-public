@@ -126,7 +126,7 @@ export function extractSkills(raw: Json): SkillBreakdown[] {
   return [...new Map(out.map(skill => [skill.name, skill])).values()];
 }
 
-/** Per-test results of each skill, keyed by skill name, from the detail endpoint's `FullSkillReport`s. */
+/** Per-test results keyed by skill name, from the `FullSkillReport`s. */
 export function extractTests(raw: Json): Map<string, TestCase[]> {
   const out = new Map<string, TestCase[]>();
   for (const entry of Array.isArray(raw.skills) ? raw.skills as Json[] : []) {
@@ -312,8 +312,9 @@ export function normalizeDetail(
   const trace = str(raw.poolTrace);
   const achievements = new Map<string, string>();
   for (const a of Array.isArray(raw.achievements) ? raw.achievements as Json[] : []) {
-    if (typeof a?.testCategoryName === 'string' && typeof a?.title === 'string' && a.title.trim()) {
-      achievements.set(a.testCategoryName, a.title.trim().slice(0, 200));
+    const title = typeof a?.title === 'string' ? a.title.trim() : '';
+    if (typeof a?.testCategoryName === 'string' && title) {
+      achievements.set(a.testCategoryName, title.slice(0, 200));
     }
   }
   const cov: Json = raw.coverage?.Default
@@ -322,7 +323,11 @@ export function normalizeDetail(
 
   return {
     ...summary,
-    tasks: buildTasks(summary.skills, trace ? splitTrace(trace) : [], extractTests(raw)).map((task) => {
+    tasks: buildTasks(
+      summary.skills,
+      trace ? splitTrace(trace) : [],
+      extractTests(raw),
+    ).map((task) => {
       const title = achievements.get(task.name);
       return title ? { ...task, achievement: title } : task;
     }),

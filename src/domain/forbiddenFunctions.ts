@@ -23,7 +23,9 @@ export function findForbiddenFunctions(
   text: string,
   names: readonly string[],
 ): Array<{ line: number; column: number; message: string }> {
-  const banned = new Set(names), masked = maskC(text), result = [];
+  const banned = new Set(names);
+  const masked = maskC(text);
+  const result = [];
   for (const match of masked.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) {
     if (!banned.has(match[1])) continue;
     const prefix = masked.slice(0, match.index!);

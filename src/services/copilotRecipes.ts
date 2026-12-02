@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
 import { isClion } from '../util/host';
 import { config } from '../util/config';
-import { jsonEnd, parseSuggestion, pickableModels, type RecipeSuggestion } from '../domain/recipeSuggestion';
+import {
+  jsonEnd,
+  parseSuggestion,
+  pickableModels,
+  type RecipeSuggestion,
+} from '../domain/recipeSuggestion';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -21,27 +26,47 @@ export interface AskOptions<T> {
   /** Throws when the answer is unusable; such an answer is not cached. */
   parse: (text: string) => T;
 }
-export interface CopilotAnswer<T> { value: T; model: string; tokens: number; cached: boolean }
 
-interface SavedModel { id: string; name: string }
-interface CacheEntry { key: string; text: string; tokens: number; model: string }
+export interface CopilotAnswer<T> {
+  value: T;
+  model: string;
+  tokens: number;
+  cached: boolean;
+}
+
+interface SavedModel {
+  id: string;
+  name: string;
+}
+
+interface CacheEntry {
+  key: string;
+  text: string;
+  tokens: number;
+  model: string;
+}
 
 /**
- * `vscode.lm` without naming it at import time: the CLion host's `vscode` shim has no language
- * model API, and this keeps its bundle free of any reference to it.
+ * `vscode.lm` is read through a cast instead of imported: the CLion host's
+ * `vscode` shim has no language model API, and this keeps its bundle free of
+ * any reference to it.
  */
 function languageModels() {
   if (isClion) return null;
-  const api = vscode as unknown as Partial<Pick<typeof vscode, 'lm' | 'LanguageModelChatMessage' | 'LanguageModelError'>>;
+
+  const api = vscode as unknown as Partial<
+    Pick<typeof vscode, 'lm' | 'LanguageModelChatMessage' | 'LanguageModelError'>
+  >;
   return api.lm && typeof api.lm.selectChatModels === 'function' && api.LanguageModelChatMessage
     ? { lm: api.lm, Message: api.LanguageModelChatMessage, LMError: api.LanguageModelError }
     : null;
 }
 
 /**
- * Drafts reproduction commands with the user's own GitHub Copilot (VS Code only).
- * The user picks the model, sees every request before it leaves, and nothing it drafts is
- * saved or run without them. One request per click: no retries, answers cached.
+ * Drafts reproduction commands with the user's own GitHub Copilot (VS Code
+ * only). The user picks the model, sees every request before it leaves, and
+ * nothing it drafts is saved or run without them. One request per click: no
+ * retries, answers cached.
  */
 export class CopilotRecipes implements vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<void>();
@@ -55,6 +80,7 @@ export class CopilotRecipes implements vscode.Disposable {
   ) {
     const api = languageModels();
     if (!api) return;
+
     this.subscriptions.push(
       api.lm.onDidChangeChatModels(() => this.emitter.fire()),
       vscode.extensions.onDidChange(() => this.emitter.fire()),
@@ -71,7 +97,8 @@ export class CopilotRecipes implements vscode.Disposable {
 
   /** Copilot is installed and usable, whatever the Reproduce tab's setting. */
   ready(): boolean {
-    return !!languageModels() && COPILOT_EXTENSIONS.some(id => !!vscode.extensions.getExtension(id));
+    return !!languageModels()
+      && COPILOT_EXTENSIONS.some(id => !!vscode.extensions.getExtension(id));
   }
 
   modelName(): string | null {
@@ -83,8 +110,10 @@ export class CopilotRecipes implements vscode.Disposable {
   async pickModel(): Promise<vscode.LanguageModelChat | null> {
     const api = languageModels();
     if (!api) return null;
+
     const models = pickableModels(await api.lm.selectChatModels({ vendor: 'copilot' }));
     if (!models.length) throw new Error(this.t()('copilot.noModel'));
+
     const saved = this.memento.get<SavedModel>(MODEL_KEY);
     const items = models.map(model => ({
       label: model.name,
@@ -98,6 +127,7 @@ export class CopilotRecipes implements vscode.Disposable {
       placeHolder: this.t()('copilot.pickPlaceholder'),
     });
     if (!pick) return null;
+
     await this.memento.update(MODEL_KEY, { id: pick.model.id, name: pick.model.name } satisfies SavedModel);
     this.emitter.fire();
     return pick.model;
@@ -106,6 +136,7 @@ export class CopilotRecipes implements vscode.Disposable {
   private async model(): Promise<vscode.LanguageModelChat | null> {
     const api = languageModels();
     if (!api) return null;
+
     const saved = this.memento.get<SavedModel>(MODEL_KEY);
     // A utility model saved by an older version is asked again.
     if (saved && pickableModels([saved]).length) {
@@ -116,8 +147,8 @@ export class CopilotRecipes implements vscode.Disposable {
   }
 
   /**
-   * Shows the request, sends it once if the user agrees, and returns validated drafts.
-   * `null`: the user cancelled, nothing was sent.
+   * Shows the request, sends it once if the user agrees, and returns validated
+   * drafts. `null`: the user cancelled, nothing was sent.
    */
   async suggest(
     prompt: string,
@@ -125,6 +156,7 @@ export class CopilotRecipes implements vscode.Disposable {
     binary: string | null,
   ): Promise<RecipeSuggestion | null> {
     if (!this.available()) throw new Error(this.t()('copilot.unavailable'));
+
     const t = this.t();
     const answer = await this.ask([prompt], {
       confirm: (model, tokens) => t('copilot.confirm', { model, tokens, tests: requested.length }),
@@ -136,14 +168,16 @@ export class CopilotRecipes implements vscode.Disposable {
   }
 
   /**
-   * Shows one request, sends it if the user agrees and returns the parsed answer, cached by prompt.
-   * `prompts` are candidates, best first: the first that fits the model's input window is used.
-   * `null`: the user cancelled, nothing was sent.
+   * Shows one request, sends it if the user agrees and returns the parsed
+   * answer, cached by prompt. `prompts` are candidates, best first: the first
+   * that fits the model's input window is used. `null`: the user cancelled,
+   * nothing was sent.
    */
   async ask<T>(prompts: readonly string[], o: AskOptions<T>): Promise<CopilotAnswer<T> | null> {
     const api = languageModels();
     if (!api || !this.ready()) throw new Error(this.t()('copilot.unavailable'));
     if (this.busy) return null;
+
     this.busy = true;
     try {
       const model = await this.model();
@@ -161,9 +195,13 @@ export class CopilotRecipes implements vscode.Disposable {
           await this.memento.update(CACHE_KEY, [hit, ...cache.filter(e => e !== hit)]);
           return { value: o.parse(hit.text), model: hit.model, tokens: hit.tokens, cached: true };
         }
+
         const m = api.Message.User(prompt);
         tokens = await model.countTokens(m);
-        if (tokens <= model.maxInputTokens) { message = m; break; }
+        if (tokens <= model.maxInputTokens) {
+          message = m;
+          break;
+        }
       }
       if (!message) throw new Error(t('copilot.tooLong', { tokens, max: model.maxInputTokens }));
 

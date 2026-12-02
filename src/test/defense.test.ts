@@ -80,11 +80,18 @@ test('outlineC sees through namespaces and handles C++ methods', () => {
 });
 
 test('compactCode drops comments, blank lines and indentation but keeps strings', () => {
-  assert.equal(compactCode('  int x = 1; // one\n\n  /* a\n b */\n  puts("// kept");\n'), 'int x = 1;\nputs("// kept");');
+  assert.equal(
+    compactCode('  int x = 1; // one\n\n  /* a\n b */\n  puts("// kept");\n'),
+    'int x = 1;\nputs("// kept");',
+  );
 });
 
 test('buildDigest keeps main first, spreads over files, honours budgets and avoid', () => {
-  const files = [{ path: 'src/main.c', text: MAIN }, { path: 'src/sort.c', text: SORT }, { path: 'lib/my/my_putstr.c', text: 'int my_putstr(char const *s)\n{\n    return write(1, s, my_strlen(s));\n}\n' }];
+  const files = [
+    { path: 'src/main.c', text: MAIN },
+    { path: 'src/sort.c', text: SORT },
+    { path: 'lib/my/my_putstr.c', text: 'int my_putstr(char const *s)\n{\n    return write(1, s, my_strlen(s));\n}\n' },
+  ];
   const d = buildDigest(files);
   assert.equal(d.bodies[0].fn, 'main');
   assert.ok(d.bodies.some(b => b.path === 'src/sort.c'), 'another file is picked before a second body of main.c');
@@ -130,7 +137,10 @@ test('grade prompt sends question, key and answer only; grades are validated', (
   assert.match(prompt, /<item i="2">\nQ: Q\?\nKEY: K\nA: A\n<\/item>/);
   assert.match(prompt, /"tu"/);
   assert.doesNotMatch(prompt, /@@|<code>|<map>/);
-  const grades = parseGrades('{"a":[{"i":2,"s":1,"fb":"Presque."},{"i":3,"s":2},{"i":2,"s":0},{"i":4,"s":5}]}', new Set([2, 4]));
+  const grades = parseGrades(
+    '{"a":[{"i":2,"s":1,"fb":"Presque."},{"i":3,"s":2},{"i":2,"s":0},{"i":4,"s":5}]}',
+    new Set([2, 4]),
+  );
   assert.deepEqual([...grades], [[2, { score: 1, feedback: 'Presque.' }]]);
 });
 
@@ -142,7 +152,10 @@ test('pending answers and what the page may see', () => {
       { id: 3, kind: 'tests', file: null, fn: null, line: null, text: 'c', key: 'k3' },
     ],
     answers: { 1: 'same ', 2: 'edited', 3: '  ' },
-    grades: { 1: { score: 2, feedback: '', answer: 'same' }, 2: { score: 0, feedback: '', answer: 'old' } },
+    grades: {
+      1: { score: 2, feedback: '', answer: 'same' },
+      2: { score: 0, feedback: '', answer: 'old' },
+    },
     model: 'm',
     createdAt: 1,
   };

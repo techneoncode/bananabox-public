@@ -65,12 +65,17 @@ export function renderProjectsTab(ctx: Ctx): HTMLElement {
     shownColumn = id;
     markSeg(id);
   }
-  const seg = segmented(t('app.board.columns'), COLUMNS.map(c => ({ id: c, label: columnLabel(ctx, c), count: loading ? undefined : columns[c].length })), active, id => {
-    ui.boardColumn = id;
-    shownColumn = id;
-    markSeg(id);
-    goTo(id, true);
-  });
+  const seg = segmented(
+    t('app.board.columns'),
+    COLUMNS.map(c => ({ id: c, label: columnLabel(ctx, c), count: loading ? undefined : columns[c].length })),
+    active,
+    id => {
+      ui.boardColumn = id;
+      shownColumn = id;
+      markSeg(id);
+      goTo(id, true);
+    },
+  );
   // Across re-renders the strip keeps its position (main.ts restores it). Place it when it is new or the active column
   // changed elsewhere. The view may be swapped in a frame or more later (navigation transitions), so wait for layout.
   if (!document.querySelector('.bd-strip') || active !== shownColumn) placeOn(COLUMNS.indexOf(active), 60);
@@ -161,8 +166,7 @@ function card(ctx: Ctx, p: ProjectVM): HTMLElement {
         h('span.bd-unit', [p.unitCode, p.unitName].filter(Boolean).join(' · '))),
       // The current project carries its last score as a ring: the first-viewport anchor of the board.
       isCurrent ? ring(last != null ? last / 100 : 0, { size: 48, stroke: 5, label: last != null ? `${last}%` : '—', aria: `${t('gauge.score')} ${last != null ? `${last}%` : '—'}` }) : null),
-    !p.registered ? h('span.bd-chips',
-      !p.registered ? chip('', t('badge.notRegistered')) : null) : null,
+    !p.registered ? h('span.bd-chips', chip('', t('badge.notRegistered'))) : null,
     h('span.bd-deadline', { class: clock.urgent ? 'urgent' : '', title: clock.urgent ? t('app.board.urgent') : undefined },
       h('span.bd-rail', h('i', { style: { width: `${Math.round(clock.elapsed * 100)}%` } })),
       h('span.bd-time.bd-num', clock.key === 'closed' ? t('gauge.closed') : `${t(`gauge.${clock.key}`)} ${compactDuration(remaining, lang)}`)),

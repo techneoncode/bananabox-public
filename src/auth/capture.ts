@@ -5,15 +5,19 @@ import { basename, join } from 'node:path';
 import { browserKind, captureChromium, type CaptureOptions } from './browser';
 import { captureFirefox } from './firefox';
 
+const runs = new Map<string, number>();
+
 /**
  * Opens the authorization page in the right kind of browser and resolves with
  * the redirect address.
  */
 export function captureRedirect(o: CaptureOptions): Promise<string> {
-  // A newer sign-in on the same profile owns it: an older one must not stop that window when it ends.
+  // A newer sign-in on the same profile owns it; an older one must not stop
+  // that window when it ends.
   const run = (runs.get(o.profileDir) ?? 0) + 1;
   runs.set(o.profileDir, run);
   releaseProfile(o.profileDir, 'SIGKILL');
+
   const capture = browserKind(o.executable) === 'firefox'
     ? captureFirefox(o)
     : captureChromium(o);
@@ -22,9 +26,14 @@ export function captureRedirect(o: CaptureOptions): Promise<string> {
   });
 }
 
-const runs = new Map<string, number>();
-
-const PROFILE_LOCKS = ['lock', '.parentlock', 'parent.lock', 'SingletonLock', 'SingletonSocket', 'SingletonCookie'];
+const PROFILE_LOCKS = [
+  'lock',
+  '.parentlock',
+  'parent.lock',
+  'SingletonLock',
+  'SingletonSocket',
+  'SingletonCookie',
+];
 
 export interface ReleaseDeps {
   platform?: NodeJS.Platform;
@@ -33,6 +42,12 @@ export interface ReleaseDeps {
   kill?: (pid: number, signal: NodeJS.Signals) => void;
   remove?: (path: string) => void;
 }
+
+const listProcesses = () => execFileSync(
+  'ps',
+  ['axww', '-o', 'pid=,args='],
+  { encoding: 'utf8', timeout: 3_000 },
+);
 
 /**
  * Frees the dedicated profile before and after a sign-in. A browser left on it
@@ -46,21 +61,27 @@ export function releaseProfile(
   signal: NodeJS.Signals,
   deps: ReleaseDeps = {},
 ): void {
-  // Windows locks die with their process; there is no launcher left behind there.
+  // Windows locks die with their process; there is no launcher left behind.
   if ((deps.platform ?? process.platform) === 'win32') return;
+
   let list = '';
   try {
-    list = (deps.processes ?? (() => execFileSync('ps', ['axww', '-o', 'pid=,args='], { encoding: 'utf8', timeout: 3_000 })))();
+    list = (deps.processes ?? listProcesses)();
   } catch {
     return;
   }
+
   const kill = deps.kill ?? ((pid: number, s: NodeJS.Signals) => process.kill(pid, s));
   let stopped = false;
   for (const line of list.split('\n')) {
     const m = /^\s*(\d+)\s+(.*)$/.exec(line);
     if (!m) continue;
+
     const args = m[2];
-    if (!args.includes(`--profile ${profileDir}`) && !args.includes(`--user-data-dir=${profileDir}`)) continue;
+    const onProfile = args.includes(`--profile ${profileDir}`)
+      || args.includes(`--user-data-dir=${profileDir}`);
+    if (!onProfile) continue;
+
     try {
       kill(Number(m[1]), signal);
       stopped = true;
@@ -68,8 +89,11 @@ export function releaseProfile(
       // Already gone.
     }
   }
-  // A lock is stale once its owner is gone; removing a live one would let two browsers share the profile.
+
+  // A lock is stale once its owner is gone. Removing a live one would let two
+  // browsers share the profile.
   if (signal !== 'SIGKILL' && stopped) return;
+
   const remove = deps.remove ?? ((p: string) => rmSync(p, { force: true }));
   for (const f of PROFILE_LOCKS) {
     try {
@@ -100,6 +124,7 @@ export function browserProfileDir(
   const platform = deps.platform ?? process.platform;
   const home = deps.home ?? homedir();
   const exists = deps.exists ?? existsSync;
+
   if (platform === 'linux') {
     const name = browserKind(executable) === 'firefox'
       ? 'firefox'

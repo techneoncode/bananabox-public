@@ -27,11 +27,12 @@ import { tr } from '../util/text';
 const WRITE_GAP = 8_000;
 const AUTO_EVERY = 10 * 60_000;
 const AUTO_WEEKS = 3;
-const record = (v: unknown): Record<string, any> =>
-  v && typeof v === 'object' ? v as Record<string, any> : {};
 const DEBOUNCE = 250;
 const CACHED_RANGES = 8;
 const DEFAULT_PREFS: CalendarPrefs = { autoRegister: false, preferences: [] };
+
+const record = (v: unknown): Record<string, any> =>
+  v && typeof v === 'object' ? v as Record<string, any> : {};
 
 export interface CalendarIdentity {
   login: string | null;
@@ -354,7 +355,9 @@ export class CalendarService implements vscode.Disposable {
   private write<T>(eventId: number, run: () => Promise<T>): Promise<T> {
     const next = this.writing.then(async () => {
       if (this.rateLimited) {
-        throw new Error(tr('MyEpitech asked to slow down; registrations are paused for this session.'));
+        throw new Error(
+          tr('MyEpitech asked to slow down; registrations are paused for this session.'),
+        );
       }
       const wait = this.lastWrite + WRITE_GAP - Date.now();
       if (wait > 0) await new Promise(r => setTimeout(r, wait));
@@ -430,7 +433,9 @@ export class CalendarService implements vscode.Disposable {
     const places = slots.filter(s => s.available
       && s.startDate === at
       && Date.parse(s.startDate) > Date.now());
-    if (!at || !places.length) throw new Error(tr('This time is no longer free.'));
+    if (!at || !places.length) {
+      throw new Error(tr('This time is no longer free.'));
+    }
     for (const [i, place] of places.entries()) {
       try {
         await this.client.registerSlot(event.id, place.id);
@@ -446,7 +451,8 @@ export class CalendarService implements vscode.Disposable {
   }
 
   private note(text: string, ok: boolean): void {
-    this.history = [{ at: Date.now(), text, ok }, ...this.history].slice(0, 20);
+    this.history = [{ at: Date.now(), text, ok }, ...this.history]
+      .slice(0, 20);
   }
 
   /**
@@ -497,12 +503,24 @@ export class CalendarService implements vscode.Disposable {
             const slot = pickSlot(event.type, await this.slots(event), prefs);
             if (!slot) continue;
             await this.write(event.id, () => this.bookAt(event, slot.id));
-            this.note(tr('Booked {p0} at {p1}', { p0: event.title, p1: new Date(slot.startDate).toLocaleString() }), true);
+            this.note(
+              tr('Booked {p0} at {p1}', {
+                p0: event.title,
+                p1: new Date(slot.startDate).toLocaleString(),
+              }),
+              true,
+            );
             changed = true;
           }
         } catch (e) {
           this.skipped.add(event.id);
-          this.note(tr('Could not register to {p0}: {p1}', { p0: event.title, p1: e instanceof Error ? e.message : String(e) }), false);
+          this.note(
+            tr('Could not register to {p0}: {p1}', {
+              p0: event.title,
+              p1: e instanceof Error ? e.message : String(e),
+            }),
+            false,
+          );
           log().warn(`automatic registration failed for event ${event.id}`, e);
           changed = true;
         }

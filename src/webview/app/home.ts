@@ -25,7 +25,9 @@ export function renderHomeTab(ctx: Ctx): HTMLElement {
       iconAction(t('action.refresh'), 'refresh', () => ctx.post({ type: 'refresh' }), { disabled: state.loading })),
     projects ? h('p.hm-sub', subLine(ctx, projects)) : null));
   if (!projects) {
-    root.append(state.error ? emptyState('warning', state.error) : h('div.hm-skel', { role: 'status' }, icon('loading', 'spin'), h('span', t('home.loading'))));
+    root.append(state.error
+      ? emptyState('warning', state.error)
+      : h('div.hm-skel', { role: 'status' }, icon('loading', 'spin'), h('span', t('home.loading'))));
     return root;
   }
   if (projects.length === 0) {
@@ -72,7 +74,13 @@ function nextDeadline(projects: ProjectVM[]): ProjectVM | undefined {
 function sessionsOf(ctx: Ctx): Session[] {
   const events = ctx.calendar?.events;
   if (events) {
-    return events.map(e => ({ iso: e.mySlot?.start ?? e.start, title: e.title, sub: e.unitName, registered: e.registered, projectId: e.projectId }));
+    return events.map(e => ({
+      iso: e.mySlot?.start ?? e.start,
+      title: e.title,
+      sub: e.unitName,
+      registered: e.registered,
+      projectId: e.projectId,
+    }));
   }
   const out: Session[] = [];
   for (const [projectId, acts] of ctx.activities) {
@@ -158,7 +166,9 @@ function clearSection(ctx: Ctx, projects: ProjectVM[]): HTMLElement {
   return h('section.hm-sec', h('h2.hm-h', t('home.needs')),
     h('div.hm-clear', icon('pass-filled', 'hm-clear-ic'),
       h('div', h('strong', t('home.allClear')), h('p', t('home.allClearText')),
-        h('p.hm-muted', next ? t('sb.closesNext', { name: next.name }) + ' ' + compactDuration(Date.parse(next.endDate) - Date.now(), lang) : t('home.noDeadline')))));
+        h('p.hm-muted', next
+          ? `${t('sb.closesNext', { name: next.name })} ${compactDuration(Date.parse(next.endDate) - Date.now(), lang)}`
+          : t('home.noDeadline')))));
 }
 
 /** The project open in this window: name, time left, best score, tokens, and the grader run. */

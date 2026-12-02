@@ -13,7 +13,7 @@ const validDate = (v: unknown): v is string =>
   typeof v === 'string' && Number.isFinite(Date.parse(v));
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : 0;
 
-/** "Midterm Defense - my_ls" → "Midterm Defense": the kind of session a slot preference applies to. */
+/** The session kind a slot preference applies to: "Midterm Defense - my_ls" is "Midterm Defense". */
 export const eventType = (name: string) =>
   name.split(/\s+-\s+/)[0].trim() || name.trim();
 
@@ -43,10 +43,12 @@ export function isRequiredSession(name: string, description: string): boolean {
 }
 
 /**
- * Normalises `/api/events` to the sessions of the student's units: those of a pedagogical unit they are registered to
- * and, when tied to a project, of a project they are registered to. Among them `required` marks what must be attended
- * (see `isRequiredSession`). An activity offered as several sessions needs only one: once the student holds one, the
- * others are `alternative`. Events the student is registered to are always kept.
+ * Normalises `/api/events` to the sessions of the student's units: those of a
+ * pedagogical unit they are registered to and, when tied to a project, of a
+ * project they are registered to. `required` marks what must be attended (see
+ * `isRequiredSession`). An activity offered as several sessions needs only one:
+ * once the student holds one, the others are `alternative`. Events the student
+ * is registered to are always kept.
  */
 export function normalizeEvents(
   raw: unknown,
@@ -149,7 +151,7 @@ export function normalizeEvents(
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** Whether a slot starts at a preferred local time (and weekday, when the preference names one). */
+/** Whether a slot starts at the preferred local time (and weekday, if set). */
 export function slotMatches(
   slot: { startDate: string },
   pref: SlotPreference,
@@ -159,7 +161,7 @@ export function slotMatches(
     && (pref.day === null || d.getDay() === pref.day);
 }
 
-/** The first free slot in the student's order of preference for this event type; null when none is free. */
+/** The first free slot in the student's preference order, or null. */
 export function pickSlot(
   type: string,
   slots: readonly ActivitySlotVM[],
@@ -179,13 +181,19 @@ export const canRegister = (e: CalendarEventVM, now = Date.now()) =>
   !e.registered && !e.alternative && Date.parse(e.start) > now
     && (!e.deadline || Date.parse(e.deadline) > now);
 
-/** Groups sessions sorted by start into runs that overlap in time; each run carries its end. */
-export function overlapGroups<T extends { start: string; end: string }>(sorted: T[]): Array<{ items: T[]; end: number }> {
+/** Groups sessions sorted by start into runs that overlap in time. */
+export function overlapGroups<T extends { start: string; end: string }>(
+  sorted: T[],
+): Array<{ items: T[]; end: number }> {
   const groups: Array<{ items: T[]; end: number }> = [];
   for (const e of sorted) {
     const last = groups[groups.length - 1];
-    if (last && Date.parse(e.start) < last.end) { last.items.push(e); last.end = Math.max(last.end, Date.parse(e.end)); }
-    else groups.push({ items: [e], end: Date.parse(e.end) });
+    if (last && Date.parse(e.start) < last.end) {
+      last.items.push(e);
+      last.end = Math.max(last.end, Date.parse(e.end));
+      continue;
+    }
+    groups.push({ items: [e], end: Date.parse(e.end) });
   }
   return groups;
 }
@@ -225,8 +233,10 @@ export function validatePrefs(raw: unknown): CalendarPrefs | null {
 }
 
 /**
- * People registered to a session without slots: `[{ student: { login, firstname, lastname } }]` (verified against
- * single_slot_registration_and_unregistration.har); `{ data }`, `user`, group members and bare people are read too.
+ * People registered to a session without slots, shaped like
+ * `[{ student: { login, firstname, lastname } }]` (checked against
+ * single_slot_registration_and_unregistration.har). `{ data }`, `user`, group
+ * members and bare people are read too.
  */
 export function normalizePeople(raw: unknown): Person[] {
   const list = Array.isArray(raw)
@@ -272,7 +282,7 @@ export function normalizePeople(raw: unknown): Person[] {
   return [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Who should attend but holds none of the activity's sessions: `expected` minus everyone in `registered`. */
+/** Who should attend but holds none of the activity's sessions. */
 export function missingPeople(
   expected: readonly Person[],
   ...registered: ReadonlyArray<readonly Person[]>
@@ -281,7 +291,7 @@ export function missingPeople(
   return expected.filter(p => !seen.has(p.login.toLowerCase()));
 }
 
-/** What the automation will do with an open required session: register it, book a preferred slot, or leave it to the student. */
+/** What automation does with an open required session. */
 export type AutoAction = 'register' | 'book' | 'manual' | 'off';
 export interface AutoPlanItem {
   event: CalendarEventVM;

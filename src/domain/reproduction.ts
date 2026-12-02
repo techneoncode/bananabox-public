@@ -1,5 +1,9 @@
 import type { TestOracle } from './graderComment';
-import type { ReproductionJob, ReproductionRunVM, TestStep } from '../shared/deliveryTypes';
+import type {
+  ReproductionJob,
+  ReproductionRunVM,
+  TestStep,
+} from '../shared/deliveryTypes';
 import type { TestResultDetail } from '../shared/types';
 
 /** What a local run produced, reduced to what verdicts need. */
@@ -18,24 +22,33 @@ export interface Verdict {
 }
 
 const lf = (s: string) => s.replace(/\r\n/g, '\n');
-/** Output the grader's Epilog shows has lost its final newline: compare without trailing newlines. */
-const same = (a: string, b: string) => lf(a).replace(/\n+$/, '') === lf(b).replace(/\n+$/, '');
+// The Epilog drops the final newline of the output, so compare without them.
+const same = (a: string, b: string) =>
+  lf(a).replace(/\n+$/, '') === lf(b).replace(/\n+$/, '');
 
-/** Exit code the grader wanted: the user's own value wins, then what the comment states. */
-export function expectedExit(step: TestStep | null, oracle: TestOracle): number | undefined {
+/** Exit code the grader wanted: the user's own value wins, then the comment. */
+export function expectedExit(
+  step: TestStep | null,
+  oracle: TestOracle,
+): number | undefined {
   return step?.expectedExitCode ?? oracle.expectedExit;
 }
 
-/** Local timeout: the user's value, then the grader's own limit, then 30 s. */
+/** Local timeout: the user's value, then the grader's limit, then 30 s. */
 export function stepTimeout(step: TestStep | null, oracle: TestOracle): number {
   return step?.timeoutSeconds ?? oracle.timeoutSeconds ?? 30;
 }
 
 /**
- * Compares one local run with the grader's verdict. `null` means "no evidence to compare with",
- * never a guess: a regex on the tester's output is not applied to the binary's output.
+ * Compares one local run with the grader's verdict. `null` means there is no
+ * evidence to compare with, never a guess: a regex on the tester's output is
+ * not applied to the binary's output.
  */
-export function judge(step: TestStep | null, oracle: TestOracle, run: LocalOutcome): Verdict {
+export function judge(
+  step: TestStep | null,
+  oracle: TestOracle,
+  run: LocalOutcome,
+): Verdict {
   const crashed = run.code === null && !run.timedOut;
   const exit = expectedExit(step, oracle);
   const stdout = step?.expectedStdout;
@@ -56,7 +69,9 @@ export function judge(step: TestStep | null, oracle: TestOracle, run: LocalOutco
     reproduced = run.timedOut;
   } else if (oracle.kind === 'crash') {
     reproduced = crashed || run.timedOut;
-  } else if (seen && (seen.exit !== undefined || seen.stdout !== undefined || seen.stderr !== undefined)) {
+  } else if (seen && (seen.exit !== undefined
+    || seen.stdout !== undefined
+    || seen.stderr !== undefined)) {
     reproduced = !run.timedOut
       && (seen.exit === undefined || run.code === seen.exit)
       && (seen.stdout === undefined || same(seen.stdout, run.stdout))
@@ -66,38 +81,72 @@ export function judge(step: TestStep | null, oracle: TestOracle, run: LocalOutco
 }
 
 const OUTPUT_MAX = 4000;
-const clip = (s: string) => (s.length > OUTPUT_MAX ? `${s.slice(0, OUTPUT_MAX)}…` : s);
+const clip = (s: string) =>
+  (s.length > OUTPUT_MAX ? `${s.slice(0, OUTPUT_MAX)}…` : s);
 
 /**
- * Every recipe of a grader run in one JSON-ready object, to share when a recipe disagrees with the
- * grader: per test, what the grader reported, the recipe, and the last local result of that run.
+ * Every recipe of a grader run in one JSON-ready object, to share when a recipe
+ * disagrees with the grader: per test, what the grader reported, the recipe, and
+ * the last local result of that run.
  */
-export function recipeExport(project: string, detail: TestResultDetail, job: ReproductionJob, run: ReproductionRunVM | undefined) {
+export function recipeExport(
+  project: string,
+  detail: TestResultDetail,
+  job: ReproductionJob,
+  run: ReproductionRunVM | undefined,
+) {
   const local = run?.resultId === detail.id ? run : undefined;
   return {
     format: 'bananabox-recipes',
     version: 1,
     project,
-    graderRun: { id: detail.id, date: detail.date, commit: detail.commit, score: detail.score },
+    graderRun: {
+      id: detail.id,
+      date: detail.date,
+      commit: detail.commit,
+      score: detail.score,
+    },
     builds: job.builds,
     buildAssumed: job.buildAssumed,
-    localBuild: local?.build ? { command: local.build.command, status: local.build.status, stderr: clip(local.build.stderr) } : null,
+    localBuild: local?.build
+      ? {
+        command: local.build.command,
+        status: local.build.status,
+        stderr: clip(local.build.stderr),
+      }
+      : null,
     tasks: job.tasks.map(task => ({
       task: task.task,
       ...(task.legacy ? { legacy: true } : {}),
       tests: task.tests.map((test) => {
-        const graded = detail.tasks.find(x => x.name === task.task)?.tests?.find(x => x.name === test.name);
-        const ran = local?.tasks.find(x => x.task === task.task)?.tests.find(x => x.name === test.name);
+        const graded = detail.tasks
+          .find(x => x.name === task.task)
+          ?.tests?.find(x => x.name === test.name);
+        const ran = local?.tasks
+          .find(x => x.task === task.task)
+          ?.tests.find(x => x.name === test.name);
         return {
           name: test.name,
-          grader: graded ? { passed: graded.passed, crashed: graded.crashed, comment: graded.comment } : null,
+          grader: graded
+            ? { passed: graded.passed, crashed: graded.crashed, comment: graded.comment }
+            : null,
           oracle: test.oracle,
           recipe: test.step,
-          local: ran ? {
-            status: ran.status, command: ran.command, exitCode: ran.exitCode, timedOut: ran.timedOut,
-            expectedExitCode: ran.expectedExitCode, expectedStdout: ran.expectedStdout,
-            stdout: clip(ran.stdout), stderr: clip(ran.stderr), reproduced: ran.reproduced, passes: ran.passes, error: ran.error,
-          } : null,
+          local: ran
+            ? {
+              status: ran.status,
+              command: ran.command,
+              exitCode: ran.exitCode,
+              timedOut: ran.timedOut,
+              expectedExitCode: ran.expectedExitCode,
+              expectedStdout: ran.expectedStdout,
+              stdout: clip(ran.stdout),
+              stderr: clip(ran.stderr),
+              reproduced: ran.reproduced,
+              passes: ran.passes,
+              error: ran.error,
+            }
+            : null,
         };
       }),
     })),

@@ -35,7 +35,9 @@ const TABS: Array<{ id: AppTab; icon: string }> = [
 export function renderApp(ctx: Ctx): AppView {
   const ui = ctx.ui;
   const tab = ui.appTab ?? 'projects';
-  const project = ui.sidebarProject != null ? ctx.state.projects?.find(p => p.id === ui.sidebarProject) : undefined;
+  const project = ui.sidebarProject != null
+    ? ctx.state.projects?.find(p => p.id === ui.sidebarProject)
+    : undefined;
   if (ui.sidebarProject != null && ctx.state.projects && !project) ui.sidebarProject = null;
 
   const root = (): HTMLElement => tab === 'home' ? renderHomeTab(ctx)
@@ -60,7 +62,12 @@ export function renderApp(ctx: Ctx): AppView {
   const chrome: HTMLElement[] = [tabBar(ctx, tab)];
   const sheetProject = ui.sheetProject != null ? ctx.state.projects?.find(p => p.id === ui.sheetProject) : undefined;
   if (sheetProject) {
-    chrome.push(sheet({ label: sheetProject.name, closeLabel: ctx.t('action.close'), onClose: () => closeSheet(ctx), enter: shownSheet !== sheetProject.id }, ...renderProjectSheet(ctx, sheetProject)));
+    chrome.push(sheet({
+      label: sheetProject.name,
+      closeLabel: ctx.t('action.close'),
+      onClose: () => closeSheet(ctx),
+      enter: shownSheet !== sheetProject.id,
+    }, ...renderProjectSheet(ctx, sheetProject)));
   }
   if (tab === 'agenda') chrome.push(...agendaSheet(ctx));
   shownSheet = sheetProject?.id ?? null;

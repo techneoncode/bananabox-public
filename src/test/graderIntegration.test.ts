@@ -18,10 +18,15 @@ import type { TestResultDetail, StyleScanVM } from '../shared/types';
 test('GitHub comparison validates SHA and discards incomplete compare context', async () => {
   const original = globalThis.fetch, urls: string[] = [];
   let incomplete = false;
+  const compare = () => ({
+    status: 'ahead',
+    files: incomplete
+      ? Array.from({ length: 300 }, () => ({ filename: 'x.c' }))
+      : [{ filename: 'new.c', previous_filename: 'old.c' }],
+  });
   globalThis.fetch = (async (url: string) => {
     urls.push(url);
-    return { ok: true, json: async () => url.includes('/compare/') ? { status: 'ahead', files: incomplete ? Array.from({ length: 300 }, () => ({ filename: 'x.c' })) : [{ filename: 'new.c', previous_filename: 'old.c' }] }
-      : {} };
+    return { ok: true, json: async () => (url.includes('/compare/') ? compare() : {}) };
   }) as typeof fetch;
   try {
     assert.deepEqual(await remoteChangedFiles('https://github.com/school/project', 'a'.repeat(40), 'b'.repeat(40)), ['new.c', 'old.c']);

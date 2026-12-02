@@ -62,7 +62,12 @@ export interface StateSnapshot {
   /** The terms must be accepted before any sign-in. */
   termsAccepted: boolean;
   /** Installed browsers for the sign-in window, sent only while signed out. */
-  browsers?: { id: 'chrome' | 'edge' | 'brave' | 'chromium' | 'firefox' | 'other'; name: string; path: string; selected: boolean }[];
+  browsers?: {
+    id: 'chrome' | 'edge' | 'brave' | 'chromium' | 'firefox' | 'other';
+    name: string;
+    path: string;
+    selected: boolean;
+  }[];
   projects: ProjectVM[] | null;
   loading: boolean;
   error: string | null;
@@ -86,7 +91,12 @@ export interface StateSnapshot {
   /** Setting bananabox.timeFormat; missing follows the language. */
   timeFormat?: '12h' | '24h';
   /** "Suggest with Copilot" in the Reproduce tab: VS Code with Copilot installed only. */
-  copilot?: { available: boolean; model: string | null; /** Installed, whatever the Reproduce setting: the Defense page. */ ready?: boolean };
+  copilot?: {
+    available: boolean;
+    model: string | null;
+    /** Installed, whatever the Reproduce setting: the Defense page. */
+    ready?: boolean;
+  };
   /** The defense countdown is on (setting bananabox.defenseReminders, off by default). */
   defenseReminders?: boolean;
   /** Checks turned off on the Prepare page, per event (setting). */
@@ -189,7 +199,6 @@ export type HostMessage =
       nothingLeft?: boolean;
       error: string | null;
     }
-
   | { type: 'guided'; projectId: number; guided: GuidedVM | null }
   | { type: 'avatars'; avatars: Record<string, string | null> }
   | { type: 'toast'; level: 'info' | 'warn' | 'error'; text: string };
@@ -264,7 +273,12 @@ export type WebviewMessage =
   | { type: 'cancelLocal'; projectId: number }
   | { type: 'configureChecks'; projectId: number; advanced?: boolean }
   | { type: 'guidedDelivery'; projectId: number; milestone?: Milestone }
-  | { type: 'setPrepareCheck'; milestone: Milestone; check: string; enabled: boolean }
+  | {
+      type: 'setPrepareCheck';
+      milestone: Milestone;
+      check: string;
+      enabled: boolean;
+    }
   | { type: 'reviewChanges'; projectId: number }
   | {
       type: 'compareCommits';
@@ -316,7 +330,11 @@ export type WebviewMessage =
   | { type: 'prepareDefense'; projectId: number; lang: 'en' | 'fr' }
   | { type: 'saveDefenseAnswer'; projectId: number; id: number; answer: string }
   /** `answers`: typed but not saved yet, saved before grading. */
-  | { type: 'checkDefense'; projectId: number; answers?: Array<{ id: number; answer: string }> }
+  | {
+      type: 'checkDefense';
+      projectId: number;
+      answers?: Array<{ id: number; answer: string }>;
+    }
   | { type: 'scanStyle'; projectId: number }
   | {
       type: 'openFile';
@@ -338,6 +356,13 @@ export type WebviewMessage =
       target: 'editor' | 'browser' | 'desktop' | 'binaries';
     }
   | { type: 'openExternal'; url: string }
-  | { type: 'openSettings'; query: 'bananabox' | 'bananabox.language' | 'bananabox.timeFormat' | 'bananabox.browserPath' }
+  | {
+      type: 'openSettings';
+      query:
+        | 'bananabox'
+        | 'bananabox.language'
+        | 'bananabox.timeFormat'
+        | 'bananabox.browserPath';
+    }
   | { type: 'openCommit'; projectId: number; commit: string }
   | { type: 'copy'; text: string; what?: string };

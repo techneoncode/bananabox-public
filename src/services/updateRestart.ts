@@ -29,8 +29,8 @@ export interface RestartDeps {
   show(countdown: RestartCountdown | undefined): void;
   restart(): Promise<void>;
   /**
-   * Set when the restart reloads the whole window: it then also waits for this, and is never forced.
-   * Re-checked when the countdown ends.
+   * Set when the restart reloads the whole window. It then also waits for this
+   * and is never forced. Re-checked when the countdown ends.
    */
   safe?(): boolean;
   now?(): number;
@@ -39,10 +39,16 @@ export interface RestartDeps {
 
 const defaultSleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
-  signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+  signal.addEventListener('abort', () => {
+    clearTimeout(timer);
+    reject(signal.reason);
+  }, { once: true });
 });
 
-/** Restarts Bananabox into an installed update at a quiet moment, after a countdown the student can push back a few times. */
+/**
+ * Restarts Bananabox into an installed update at a quiet moment, after a
+ * countdown the student can push back a few times.
+ */
 export class UpdateRestart {
   private postponesLeft = MAX_POSTPONES;
   private onPostpone: (() => void) | undefined;
@@ -50,14 +56,19 @@ export class UpdateRestart {
 
   constructor(private readonly deps: RestartDeps) {}
 
-  private get now() { return (this.deps.now ?? Date.now)(); }
+  private get now() {
+    return (this.deps.now ?? Date.now)();
+  }
 
   private sleep(ms: number): Promise<boolean> {
-    return (this.deps.sleep ?? defaultSleep)(ms, this.lifetime.signal).then(() => true, () => false);
+    return (this.deps.sleep ?? defaultSleep)(ms, this.lifetime.signal)
+      .then(() => true, () => false);
   }
 
   private quiet(): boolean {
-    return !this.deps.busy() && !this.deps.debugging() && this.now - this.deps.lastEdit() >= QUIET_TYPING_MS
+    return !this.deps.busy()
+      && !this.deps.debugging()
+      && this.now - this.deps.lastEdit() >= QUIET_TYPING_MS
       && (this.deps.safe?.() ?? true);
   }
 
@@ -68,6 +79,7 @@ export class UpdateRestart {
       while (!this.quiet() && this.now - since < limit) {
         if (!await this.sleep(POLL_MS)) return;
       }
+
       this.deps.show({ at: this.now + COUNTDOWN_MS, version, postponesLeft: this.postponesLeft });
       const postponed = await new Promise<boolean>(resolve => {
         this.onPostpone = () => resolve(true);
@@ -75,6 +87,7 @@ export class UpdateRestart {
       });
       this.onPostpone = undefined;
       this.deps.show(undefined);
+
       if (this.lifetime.signal.aborted) return;
       if (!postponed) {
         if (this.deps.safe?.() ?? true) return this.deps.restart();

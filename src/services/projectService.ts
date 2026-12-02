@@ -19,7 +19,10 @@ interface RepoInfo {
 
 const REPO_CACHE_KEY = 'bananabox.repoInfo.v1';
 const LOCAL_PATHS_KEY = 'bananabox.localPaths.v1';
-/** Last project list per account: a reloaded window (Open folder) draws it at once, then refreshes. */
+/**
+ * Last project list per account: a reloaded window (Open folder) draws it at
+ * once, then refreshes.
+ */
 const PROJECTS_CACHE_KEY = 'bananabox.projects.v1';
 
 interface ProjectsCache { login: string; at: number; projects: ProjectVM[] }
@@ -89,7 +92,9 @@ export class ProjectService implements vscode.Disposable {
     this.resourceRequests.clear();
     this.loading = true;
     this.error = null;
-    if (!this.projects && (await this.seedFromCache()) && gen !== this.generation) return;
+    if (!this.projects && (await this.seedFromCache()) && gen !== this.generation) {
+      return;
+    }
     this.emitter.fire();
 
     const base = config.apiBaseUrl();
@@ -139,7 +144,8 @@ export class ProjectService implements vscode.Disposable {
     this.emitter.fire();
     const login = this.login();
     if (login && partial.length === 0) {
-      void this.memento.update(PROJECTS_CACHE_KEY, { login, at: this.lastUpdated, projects: this.projects } satisfies ProjectsCache);
+      const cache = { login, at: this.lastUpdated, projects: this.projects } satisfies ProjectsCache;
+      void this.memento.update(PROJECTS_CACHE_KEY, cache);
     }
     void this.enrichRepoLinks(gen);
   }
@@ -147,8 +153,13 @@ export class ProjectService implements vscode.Disposable {
   /** Shows the account's last project list while the fresh one loads. True when it seeded something. */
   private async seedFromCache(): Promise<boolean> {
     const login = this.login();
-    const cached = login ? this.memento.get<ProjectsCache>(PROJECTS_CACHE_KEY) : undefined;
-    if (!cached || cached.login !== login || !Array.isArray(cached.projects)) return false;
+    const cached = login
+      ? this.memento.get<ProjectsCache>(PROJECTS_CACHE_KEY)
+      : undefined;
+    if (!cached || cached.login !== login || !Array.isArray(cached.projects)) {
+      return false;
+    }
+
     this.projects = sortProjects(cached.projects.map((p) => this.withCachedRepo(p)));
     this.lastUpdated = cached.at;
     await this.detectCurrent();
@@ -187,7 +198,7 @@ export class ProjectService implements vscode.Disposable {
       : p;
   }
 
-  /** Resolve direct project metadata before falling back to historical grader responses. */
+  /** Direct project metadata first; historical grader responses are only a fallback. */
   resolveResources(projectId: number): Promise<ProjectVM | undefined> {
     const pending = this.resourceRequests.get(projectId);
     if (pending) return pending;
@@ -332,7 +343,7 @@ export class ProjectService implements vscode.Disposable {
     }
   }
 
-  /** Results lists read while looking for repository links; the grader adopts them instead of asking again. */
+  /** Results read while looking for repo links. The grader adopts them instead of asking again. */
   onResults?: (project: ProjectVM, results: Array<Record<string, any>>) => void;
 
   localPath(projectId: number): string | undefined {

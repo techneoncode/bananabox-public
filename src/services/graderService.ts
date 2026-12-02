@@ -49,11 +49,6 @@ export class GraderService implements vscode.Disposable {
   readonly onDidChange = this.emitter.event;
 
   private readonly states = new Map<number, GraderVM>();
-
-  /** A grader run is being submitted or followed: an update must not restart Bananabox now. */
-  get busy(): boolean {
-    return this.submitting.size > 0 || [...this.states.values()].some((s) => s.running);
-  }
   private readonly details = new Map<number, TestResultDetail>();
   private readonly pollers = new Map<number, NodeJS.Timeout>();
   private disposed = false;
@@ -71,6 +66,12 @@ export class GraderService implements vscode.Disposable {
     private readonly memento?: vscode.Memento,
     private readonly login: () => string | undefined = () => undefined,
   ) {}
+
+  /** A grader run is being submitted or followed: an update must not restart Bananabox now. */
+  get busy(): boolean {
+    return this.submitting.size > 0
+      || [...this.states.values()].some((s) => s.running);
+  }
 
   get(projectId: number): GraderVM | undefined {
     return this.states.get(projectId) ?? this.fromCache(projectId);
@@ -285,7 +286,9 @@ export class GraderService implements vscode.Disposable {
     const existing = this.loads.get(project.id);
     if (existing) return existing;
     const task = this.loadState(project).finally(() => {
-      if (this.loads.get(project.id) === task) this.loads.delete(project.id);
+      if (this.loads.get(project.id) === task) {
+        this.loads.delete(project.id);
+      }
     });
     this.loads.set(project.id, task);
     return task;
@@ -336,13 +339,14 @@ export class GraderService implements vscode.Disposable {
     const tokensMoved = !!prev?.quota
       && !!change.quota
       && change.quota.consumed !== prev.quota.consumed;
-    // Results are per student, not per registration: read them even when no registration was matched.
-    const needResults = (force
-        || readAt === undefined
-        || !prev?.history
-        || tokensMoved
-        || runsFinishedAt > readAt - 60_000
-        || Date.now() - readAt > RESULTS_MAX_AGE);
+    // Results belong to the student, not to a registration: read them even when
+    // no registration was matched.
+    const needResults = force
+      || readAt === undefined
+      || !prev?.history
+      || tokensMoved
+      || runsFinishedAt > readAt - 60_000
+      || Date.now() - readAt > RESULTS_MAX_AGE;
     if (needResults) {
       try {
         const raw = (await this.client.testResults(project.id)) as Array<
@@ -515,7 +519,9 @@ export function pollDelay(elapsed: number): number {
 
 export function describe(e: unknown): string {
   if (e instanceof ApiError) {
-    return e.status === 404 ? tr('Not available for this project.') : e.message;
+    return e.status === 404
+      ? tr('Not available for this project.')
+      : e.message;
   }
   return (e as Error)?.message ?? String(e);
 }

@@ -30,10 +30,22 @@ async function repository() {
   await gitBytes(root, ['config', 'user.name', 'Bananabox tests']);
   await writeFile(join(root, 'main.c'), 'int main(void) { return 0; }\n');
   await saveDeliveryConfig(root, configuration());
-  await gitBytes(root, ['add', '.']); await gitBytes(root, ['commit', '-m', 'initial']);
+  await gitBytes(root, ['add', '.']);
+  await gitBytes(root, ['commit', '-m', 'initial']);
   return root;
 }
-const style = (id: number): StyleScanVM => ({ projectId: id, status: 'done', source: 'preflight', files: 1, summary: { fatal: 0, major: 0, minor: 0, info: 0 }, issues: [], truncated: false, scannedAt: Date.now(), durationMs: 1, error: null });
+const style = (id: number): StyleScanVM => ({
+  projectId: id,
+  status: 'done',
+  source: 'preflight',
+  files: 1,
+  summary: { fatal: 0, major: 0, minor: 0, info: 0 },
+  issues: [],
+  truncated: false,
+  scannedAt: Date.now(),
+  durationMs: 1,
+  error: null,
+});
 const task = (name: string, status: TestTask['status'], passed = status === 'passed' ? 3 : 1, count = 3): TestTask => ({ name, status, passed, count, crashed: 0, mandatoryFailed: 0, steps: [], trace: '' });
 const detail = (tasks: TestTask[]) => ({ tasks } as TestResultDetail);
 
@@ -87,8 +99,13 @@ test('snapshot notices dirty-to-dirty edits and includes untracked files, but ex
     await writeFile(join(root, 'new.c'), 'new'); assert.notEqual((await snapshot(root)).fingerprint, c.fingerprint);
     assert.ok((await changes(root)).includes('new.c'));
     const outside = await mkdtemp(join(tmpdir(), 'bb-outside-'));
-    try { await writeFile(join(outside, 'private'), 'private'); await symlink(join(outside, 'private'), join(root, 'escape')); await assert.rejects(safeProjectPath(root, 'escape'), /outside/); }
-    finally { await rm(outside, { recursive: true, force: true }); }
+    try {
+      await writeFile(join(outside, 'private'), 'private');
+      await symlink(join(outside, 'private'), join(root, 'escape'));
+      await assert.rejects(safeProjectPath(root, 'escape'), /outside/);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

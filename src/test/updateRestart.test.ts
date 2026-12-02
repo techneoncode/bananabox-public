@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTDOWN_MS, FORCE_AFTER_MS, MAX_POSTPONES, POSTPONE_MS, QUIET_TYPING_MS, UpdateRestart, type RestartCountdown } from '../services/updateRestart';
+import {
+  COUNTDOWN_MS,
+  FORCE_AFTER_MS,
+  MAX_POSTPONES,
+  POSTPONE_MS,
+  QUIET_TYPING_MS,
+  UpdateRestart,
+  type RestartCountdown,
+} from '../services/updateRestart';
 import { sameRuntimeContract } from '../domain/hotSwap';
 
 /** A fake clock: sleeping advances time at once, and `onSleep` lets a test act during a wait. */

@@ -2,9 +2,10 @@ import { h, svg } from './dom';
 import type { AdminUser } from '../shared/adminTypes';
 
 /**
- * Charts of the "Advanced" admin theme. Categorical colours come from the validated 8-slot palette
- * (--s1…--s8, stepped per light/dark theme in styles.css), assigned in a fixed order; magnitudes use
- * one hue. Every chart carries a legend or labels with the values, so identity is never colour-only,
+ * Charts of the "Advanced" admin theme. Categorical colours come from the
+ * validated 8-slot palette (--s1 to --s8, stepped per light/dark theme in
+ * styles.css), assigned in a fixed order; magnitudes use one hue. Every chart
+ * carries a legend or labels with the values, so identity is never colour-only,
  * and a native tooltip on each mark.
  */
 
@@ -22,14 +23,15 @@ export function topWithOther(slices: Slice[], other: string, keep = SLOTS - 1): 
   const sorted = [...slices].filter((s) => s.value > 0).sort((a, b) => b.value - a.value);
   const head = sorted.length > SLOTS ? sorted.slice(0, keep) : sorted;
   const rest = sorted.slice(head.length).reduce((n, s) => n + s.value, 0);
-  // The colour follows the entity: slots go by name, not by size, so a re-sort does not repaint.
+  // Slots go by name, not by size, so a re-sort does not repaint the colours.
   const byName = [...head].sort((a, b) => a.label.localeCompare(b.label));
   const out: Array<Slice & { slot: number | null }> = head.map((s) => ({ ...s, slot: byName.indexOf(s) + 1 }));
   if (rest) out.push({ label: other, value: rest, slot: null });
   return out;
 }
 
-const point = (cx: number, cy: number, r: number, a: number) => [cx + r * Math.cos(a - Math.PI / 2), cy + r * Math.sin(a - Math.PI / 2)];
+const point = (cx: number, cy: number, r: number, a: number) =>
+  [cx + r * Math.cos(a - Math.PI / 2), cy + r * Math.sin(a - Math.PI / 2)];
 
 /** Ring segment from angle a0 to a1 (radians, clockwise from 12 o'clock). */
 function arc(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number): string {
@@ -54,9 +56,13 @@ function legend(items: Array<{ label: string; value: number; slot: number | null
 }
 
 /** Donut with its total in the middle and a legend giving every value and share. */
-export function donut(slices: Array<Slice & { slot: number | null }>, o: { aria: string; center: string; sub: string; tip: (s: Slice, share: number) => string }): HTMLElement {
+export function donut(
+  slices: Array<Slice & { slot: number | null }>,
+  o: { aria: string; center: string; sub: string; tip: (s: Slice, share: number) => string },
+): HTMLElement {
   const total = slices.reduce((n, s) => n + s.value, 0);
-  const size = 140, c = size / 2;
+  const size = 140;
+  const c = size / 2;
   const chart = svg('svg', { viewBox: `0 0 ${size} ${size}`, class: 'viz-donut', role: 'img', 'aria-label': o.aria });
   let a = 0;
   slices.forEach((s, i) => {
@@ -80,14 +86,21 @@ export interface Branch extends Slice {
 }
 
 /** Two rings: the inner one by group, the outer one splits each group, in the group's hue. */
-export function sunburst(branches: Branch[], o: { aria: string; center: string; sub: string; tip: (path: string, value: number, share: number) => string }): HTMLElement {
+export function sunburst(
+  branches: Branch[],
+  o: { aria: string; center: string; sub: string; tip: (path: string, value: number, share: number) => string },
+): HTMLElement {
   const total = branches.reduce((n, b) => n + b.value, 0);
-  const size = 160, c = size / 2;
+  const size = 160;
+  const c = size / 2;
   const slotted = topWithOther(branches, '');
-  const chart = svg('svg', { viewBox: `0 0 ${size} ${size}`, class: 'viz-donut viz-sunburst', role: 'img', 'aria-label': o.aria });
+  const slotOf = (label: string) => slotted.find((s) => s.label === label)?.slot ?? null;
+  const chart = svg('svg', {
+    viewBox: `0 0 ${size} ${size}`, class: 'viz-donut viz-sunburst', role: 'img', 'aria-label': o.aria,
+  });
   let a = 0;
   branches.forEach((b, i) => {
-    const slot = slotted.find((s) => s.label === b.label)?.slot ?? null;
+    const slot = slotOf(b.label);
     const sweep = total ? (b.value / total) * TAU : 0;
     const inner = svg('path', { d: arc(c, c, 30, 52, a, a + sweep), class: `viz-mark ${fillOf(slot)}` });
     inner.style.setProperty('--i', String(i));
@@ -96,7 +109,10 @@ export function sunburst(branches: Branch[], o: { aria: string; center: string; 
     let start = a;
     b.children.forEach((child, j) => {
       const part = b.value ? (child.value / b.value) * sweep : 0;
-      const outer = svg('path', { d: arc(c, c, 55, 78, start, start + part), class: `viz-mark ${fillOf(slot)} ${j % 2 ? 'viz-dim' : 'viz-half'}` });
+      const outer = svg('path', {
+        d: arc(c, c, 55, 78, start, start + part),
+        class: `viz-mark ${fillOf(slot)} ${j % 2 ? 'viz-dim' : 'viz-half'}`,
+      });
       outer.style.setProperty('--i', String(i + j + 1));
       outer.append(svg('title', {}, o.tip(`${b.label} › ${child.label}`, child.value, pct(child.value, total))));
       chart.append(outer);
@@ -109,17 +125,27 @@ export function sunburst(branches: Branch[], o: { aria: string; center: string; 
   const sub = svg('text', { x: c, y: c + 13, class: 'viz-center-sub', 'text-anchor': 'middle' });
   sub.textContent = o.sub;
   chart.append(value, sub);
-  return h('div.viz-pie', chart, legend(branches.map((b) => ({ ...b, slot: slotted.find((s) => s.label === b.label)?.slot ?? null })), total));
+  const key = branches.map((b) => ({ ...b, slot: slotOf(b.label) }));
+  return h('div.viz-pie', chart, legend(key, total));
 }
 
-export interface Box { x: number; y: number; w: number; h: number }
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 /** Splits the items into two halves of nearly equal weight along the longer side, recursively. */
 export function layout<T extends { value: number }>(items: T[], box: Box, out: Array<T & Box>): void {
   if (!items.length) return;
-  if (items.length === 1) { out.push({ ...items[0], ...box }); return; }
+  if (items.length === 1) {
+    out.push({ ...items[0], ...box });
+    return;
+  }
   const total = items.reduce((n, i) => n + i.value, 0);
-  let acc = 0, cut = 0;
+  let acc = 0;
+  let cut = 0;
   while (cut < items.length - 1 && acc + items[cut].value <= total / 2) acc += items[cut++].value;
   if (cut === 0) acc = items[cut++].value;
   const share = total ? acc / total : 0.5;
@@ -133,15 +159,26 @@ export function layout<T extends { value: number }>(items: T[], box: Box, out: A
 }
 
 /** Area = size, strength of the single hue = the share that is active. */
-export function treemap(items: Array<{ label: string; value: number; ratio: number }>, o: { aria: string; tip: (label: string, value: number, ratio: number) => string }): SVGElement {
-  const W = 300, H = 170;
+export function treemap(
+  items: Array<{ label: string; value: number; ratio: number }>,
+  o: { aria: string; tip: (label: string, value: number, ratio: number) => string },
+): SVGElement {
+  const W = 300;
+  const H = 170;
   const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz-treemap', role: 'img', 'aria-label': o.aria });
   const boxes: Array<{ label: string; value: number; ratio: number } & Box> = [];
   layout([...items].sort((a, b) => b.value - a.value), { x: 0, y: 0, w: W, h: H }, boxes);
   boxes.forEach((b, i) => {
     const g = svg('g', { class: 'viz-tile' });
     g.style.setProperty('--i', String(i));
-    const rect = svg('rect', { x: b.x + 1, y: b.y + 1, width: Math.max(0, b.w - 2), height: Math.max(0, b.h - 2), rx: 4, class: 'viz-mark viz-seq' });
+    const rect = svg('rect', {
+      x: b.x + 1,
+      y: b.y + 1,
+      width: Math.max(0, b.w - 2),
+      height: Math.max(0, b.h - 2),
+      rx: 4,
+      class: 'viz-mark viz-seq',
+    });
     rect.style.setProperty('--a', (0.3 + 0.7 * b.ratio).toFixed(3));
     g.append(rect, svg('title', {}, o.tip(b.label, b.value, b.ratio)));
     if (b.w > 46 && b.h > 26) {
@@ -157,18 +194,29 @@ export function treemap(items: Array<{ label: string; value: number; ratio: numb
 }
 
 /** Concentric bars, one per row, length on one scale; the label sits at the start of each bar. */
-export function radialBars(rows: Slice[], o: { aria: string; tip: (s: Slice) => string; format?: (n: number) => string }): SVGElement {
-  const size = 200, c = size / 2, sweep = TAU * 0.75;
+export function radialBars(
+  rows: Slice[],
+  o: { aria: string; tip: (s: Slice) => string; format?: (n: number) => string },
+): SVGElement {
+  const size = 200;
+  const c = size / 2;
+  const sweep = TAU * 0.75;
   const max = Math.max(1, ...rows.map((r) => r.value));
   const step = Math.min(14, (c - 22) / Math.max(1, rows.length));
   const chart = svg('svg', { viewBox: `0 0 ${size} ${size}`, class: 'viz-radial', role: 'img', 'aria-label': o.aria });
   rows.forEach((r, i) => {
-    const r1 = c - 4 - i * step, r0 = r1 - step + 3;
+    const r1 = c - 4 - i * step;
+    const r0 = r1 - step + 3;
     chart.append(svg('path', { d: arc(c, c, r0, r1, 0, sweep), class: 'viz-track' }));
-    const bar = svg('path', { d: arc(c, c, r0, r1, 0, Math.max(0.02, (r.value / max) * sweep)), class: 'viz-mark viz-s1' });
+    const bar = svg('path', {
+      d: arc(c, c, r0, r1, 0, Math.max(0.02, (r.value / max) * sweep)),
+      class: 'viz-mark viz-s1',
+    });
     bar.style.setProperty('--i', String(i));
     bar.append(svg('title', {}, o.tip(r)));
-    const label = svg('text', { x: c - 4, y: c - (r0 + r1) / 2 + 3, class: 'viz-radial-label', 'text-anchor': 'end' });
+    const label = svg('text', {
+      x: c - 4, y: c - (r0 + r1) / 2 + 3, class: 'viz-radial-label', 'text-anchor': 'end',
+    });
     label.textContent = `${r.label}  ${(o.format ?? String)(r.value)}`;
     chart.append(bar, label);
   });
@@ -176,8 +224,16 @@ export function radialBars(rows: Slice[], o: { aria: string; tip: (s: Slice) => 
 }
 
 /** One dot per person: days since the last launch against launches (log scale); the active window is shaded. */
-export function scatter(points: Array<{ x: number; y: number; active: boolean; tip: string }>, o: { aria: string; window: number; xLabel: (days: number) => string }): SVGElement {
-  const W = 300, H = 160, L = 26, B = 18, T = 6, R = 8;
+export function scatter(
+  points: Array<{ x: number; y: number; active: boolean; tip: string }>,
+  o: { aria: string; window: number; xLabel: (days: number) => string },
+): SVGElement {
+  const W = 300;
+  const H = 160;
+  const L = 26;
+  const B = 18;
+  const T = 6;
+  const R = 8;
   const maxX = Math.max(o.window * 2, ...points.map((p) => p.x));
   const maxY = Math.max(10, ...points.map((p) => p.y));
   const x = (d: number) => L + (d / maxX) * (W - L - R);
@@ -191,12 +247,16 @@ export function scatter(points: Array<{ x: number; y: number; active: boolean; t
     chart.append(label);
   }
   for (const d of [0, o.window, Math.round(maxX)]) {
-    const label = svg('text', { x: x(d), y: H - 4, class: 'viz-axis', 'text-anchor': d === 0 ? 'start' : 'middle' });
+    const label = svg('text', {
+      x: x(d), y: H - 4, class: 'viz-axis', 'text-anchor': d === 0 ? 'start' : 'middle',
+    });
     label.textContent = o.xLabel(d);
     chart.append(label);
   }
   points.forEach((p, i) => {
-    const dot = svg('circle', { cx: x(p.x), cy: y(p.y), r: 4, class: `viz-dot ${p.active ? 'viz-s1' : 'viz-other'}` });
+    const dot = svg('circle', {
+      cx: x(p.x), cy: y(p.y), r: 4, class: `viz-dot ${p.active ? 'viz-s1' : 'viz-other'}`,
+    });
     dot.style.setProperty('--i', String(i % 24));
     dot.append(svg('title', {}, p.tip));
     chart.append(dot);
@@ -206,11 +266,16 @@ export function scatter(points: Array<{ x: number; y: number; active: boolean; t
 
 /** Area of a running total, with the first and last values written at the ends. */
 export function cumulative(values: number[], o: { aria: string; tip: (i: number, v: number) => string }): SVGElement {
-  const W = 300, H = 110, P = 6;
-  const min = Math.min(...values), max = Math.max(min + 1, ...values);
+  const W = 300;
+  const H = 110;
+  const P = 6;
+  const min = Math.min(...values);
+  const max = Math.max(min + 1, ...values);
   const x = (i: number) => P + (i / Math.max(1, values.length - 1)) * (W - 2 * P);
   const y = (v: number) => P + 12 + (1 - (v - min) / (max - min)) * (H - 2 * P - 12);
-  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz-cumul', role: 'img', 'aria-label': o.aria, preserveAspectRatio: 'none' });
+  const chart = svg('svg', {
+    viewBox: `0 0 ${W} ${H}`, class: 'viz-cumul', role: 'img', 'aria-label': o.aria, preserveAspectRatio: 'none',
+  });
   if (values.length < 2) return chart;
   const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   chart.append(
@@ -218,7 +283,9 @@ export function cumulative(values: number[], o: { aria: string; tip: (i: number,
     svg('path', { d: line, class: 'viz-line', pathLength: 100 }),
   );
   values.forEach((v, i) => {
-    const hit = svg('rect', { x: x(i) - (W / values.length) / 2, y: 0, width: W / values.length, height: H, class: 'viz-hit' });
+    const hit = svg('rect', {
+      x: x(i) - (W / values.length) / 2, y: 0, width: W / values.length, height: H, class: 'viz-hit',
+    });
     hit.append(svg('title', {}, o.tip(i, v)));
     chart.append(hit);
   });
@@ -228,16 +295,28 @@ export function cumulative(values: number[], o: { aria: string; tip: (i: number,
 
 /** Vertical bars with their count above each one. */
 export function histogram(bins: Slice[], o: { aria: string; tip: (s: Slice) => string }): SVGElement {
-  const W = 300, H = 120, B = 16, T = 14;
+  const W = 300;
+  const H = 120;
+  const B = 16;
+  const T = 14;
   const max = Math.max(1, ...bins.map((b) => b.value));
   const slot = W / Math.max(1, bins.length);
   const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'viz-hist', role: 'img', 'aria-label': o.aria });
   bins.forEach((b, i) => {
     const hgt = (b.value / max) * (H - B - T);
-    const bar = svg('rect', { x: i * slot + slot * 0.14, y: H - B - hgt, width: slot * 0.72, height: Math.max(0, hgt), rx: 4, class: 'viz-mark viz-s1 viz-bar' });
+    const bar = svg('rect', {
+      x: i * slot + slot * 0.14,
+      y: H - B - hgt,
+      width: slot * 0.72,
+      height: Math.max(0, hgt),
+      rx: 4,
+      class: 'viz-mark viz-s1 viz-bar',
+    });
     bar.style.setProperty('--i', String(i));
     bar.append(svg('title', {}, o.tip(b)));
-    const count = svg('text', { x: i * slot + slot / 2, y: H - B - hgt - 4, class: 'viz-axis viz-strong', 'text-anchor': 'middle' });
+    const count = svg('text', {
+      x: i * slot + slot / 2, y: H - B - hgt - 4, class: 'viz-axis viz-strong', 'text-anchor': 'middle',
+    });
     count.textContent = b.value ? String(b.value) : '';
     const label = svg('text', { x: i * slot + slot / 2, y: H - 4, class: 'viz-axis', 'text-anchor': 'middle' });
     label.textContent = b.label;
@@ -249,7 +328,10 @@ export function histogram(bins: Slice[], o: { aria: string; tip: (s: Slice) => s
 /** Half-ring gauge: 0 % on the left, 100 % on the right, the value in the middle. */
 export function gauge(ratio: number, o: { label: string; tone: 'pass' | 'warn' | 'fail' | 'accent'; aria: string }): HTMLElement {
   const v = Math.min(1, Math.max(0, Number.isFinite(ratio) ? ratio : 0));
-  const W = 120, c = 60, r1 = 54, r0 = 42;
+  const W = 120;
+  const c = 60;
+  const r1 = 54;
+  const r0 = 42;
   const chart = svg('svg', { viewBox: `0 0 ${W} 66`, class: `viz-gauge t-${o.tone}`, role: 'img', 'aria-label': o.aria });
   const start = -Math.PI / 2;
   chart.append(
@@ -263,11 +345,14 @@ export function gauge(ratio: number, o: { label: string; tone: 'pass' | 'warn' |
 }
 
 /**
- * One person per signed-in identity: the server reports one row per OS account, so a student on two computers
- * comes twice. shortcut: two students with the same first name, initial, promotion, cursus and campus merge;
- * report a hashed login with the heartbeat if that ever matters.
+ * One person per signed-in identity: the server reports one row per OS account,
+ * so a student on two computers comes twice. shortcut: two students with the
+ * same first name, initial, promotion, cursus and campus merge; report a hashed
+ * login with the heartbeat if that ever matters.
  */
-export const personKey = (u: AdminUser) => u.first_name ? ['p', u.first_name, u.last_initial, u.promotion, u.cursus, u.campus].join('\u0000') : u.user_id;
+export const personKey = (u: AdminUser) => (u.first_name
+  ? ['p', u.first_name, u.last_initial, u.promotion, u.cursus, u.campus].join('\u0000')
+  : u.user_id);
 
 /** Users grouped by person, each group's most recently seen computer first, in the server's order. */
 export function byPerson(users: AdminUser[]): AdminUser[][] {

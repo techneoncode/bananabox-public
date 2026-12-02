@@ -37,8 +37,13 @@ export function renderAgendaTab(ctx: Ctx): HTMLElement {
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const fmt = (d: Date) => new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short' }).format(d);
   const strip = h('div.ag-week',
-    { onpointerdown: (e: PointerEvent) => { swipeX = e.clientX; },
-      onpointerup: (e: PointerEvent) => { const dx = e.clientX - swipeX; if (Math.abs(dx) > SWIPE_PX) go(addDays(anchor, dx < 0 ? 7 : -7)); } },
+    {
+      onpointerdown: (e: PointerEvent) => { swipeX = e.clientX; },
+      onpointerup: (e: PointerEvent) => {
+        const dx = e.clientX - swipeX;
+        if (Math.abs(dx) > SWIPE_PX) go(addDays(anchor, dx < 0 ? 7 : -7));
+      },
+    },
     h('div.ag-nav',
       iconAction(t('calendar.previous'), 'chevron-left', () => go(addDays(anchor, -7))),
       h('span.ag-range', `${fmt(monday)} – ${fmt(addDays(monday, 6))}`),
@@ -97,16 +102,19 @@ function eventCard(ctx: Ctx, e: CalendarEventVM, withTime: boolean): HTMLElement
   const { t, lang } = ctx, v = view(ctx), s = state(e);
   const past = Date.parse(e.end) < Date.now();
   const place = [e.room, e.unitName || e.unitCode].filter(Boolean).join(' · ');
+  const cls = `is-${s.tone || 'plain'}${past ? ' past' : ''}${v.open === e.id ? ' open' : ''}`;
   return h('button.ag-card', {
-      type: 'button', class: `is-${s.tone || 'plain'}${past ? ' past' : ''}${v.open === e.id ? ' open' : ''}`, 'aria-haspopup': 'dialog',
-      'aria-label': `${e.title} · ${timeOnly(e.start, lang)}–${timeOnly(e.end, lang)} · ${t(s.key)}`,
-      onclick: () => { v.open = e.id; v.confirm = null; ctx.rerender(); },
-    },
-      h('span.ag-card-head', icon(s.glyph), h('strong', e.title)),
-      withTime ? h('span.ag-card-meta.mono', `${timeOnly(e.start, lang)}–${timeOnly(e.end, lang)}`) : null,
-      place ? h('span.ag-card-meta', place) : null,
-      h('span.ag-card-foot', chip(s.tone, t(s.key)), e.full ? chip('warn', t('calendar.full')) : null,
-        e.mySlot ? h('span.ag-card-meta.mono', icon('clock'), timeOnly(e.mySlot.start, lang)) : null));
+    type: 'button',
+    class: cls,
+    'aria-haspopup': 'dialog',
+    'aria-label': `${e.title} · ${timeOnly(e.start, lang)}–${timeOnly(e.end, lang)} · ${t(s.key)}`,
+    onclick: () => { v.open = e.id; v.confirm = null; ctx.rerender(); },
+  },
+    h('span.ag-card-head', icon(s.glyph), h('strong', e.title)),
+    withTime ? h('span.ag-card-meta.mono', `${timeOnly(e.start, lang)}–${timeOnly(e.end, lang)}`) : null,
+    place ? h('span.ag-card-meta', place) : null,
+    h('span.ag-card-foot', chip(s.tone, t(s.key)), e.full ? chip('warn', t('calendar.full')) : null,
+      e.mySlot ? h('span.ag-card-meta.mono', icon('clock'), timeOnly(e.mySlot.start, lang)) : null));
 }
 
 /** The sheets over the agenda: the automation settings, or the session the student tapped (its facts and actions). */

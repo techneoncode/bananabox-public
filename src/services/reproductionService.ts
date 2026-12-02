@@ -45,7 +45,10 @@ export class ReproductionService implements vscode.Disposable {
     this.states.clear();
   }
 
-  /** Builds once, then replays each grader test in order and judges it against the grader's report. */
+  /**
+   * Builds once, then replays each grader test in order and judges it against
+   * the grader's report.
+   */
   async run(id: number, root: string, job: ReproductionJob): Promise<void> {
     if (this.running.has(id)) return;
     if (!vscode.workspace.isTrusted) throw new Error(this.t('delivery.trust'));
@@ -113,6 +116,7 @@ export class ReproductionService implements vscode.Disposable {
           const out = vm.tasks[i].tests[j];
           if (out.status !== 'pending' || !test.step?.command) continue;
           if (abort.signal.aborted) break;
+
           out.status = 'running';
           publish();
           let result: CommandResult;
@@ -124,6 +128,7 @@ export class ReproductionService implements vscode.Disposable {
             publish();
             continue;
           }
+
           // Judged on everything captured; only the start goes to the tab (big boards print megabytes).
           out.outputCut = result.truncated || result.stdout.length > SHOWN || result.stderr.length > SHOWN;
           out.stdout = result.stdout.slice(0, SHOWN);
@@ -135,6 +140,7 @@ export class ReproductionService implements vscode.Disposable {
             out.status = 'cancelled';
             break;
           }
+
           const verdict = test.expectedFromLog && test.step.expectedStdout !== undefined
             ? judge({ ...test.step, expectedStdout: undefined }, test.oracle, { ...result })
             : judge(test.step, test.oracle, { ...result });
@@ -145,18 +151,27 @@ export class ReproductionService implements vscode.Disposable {
           }
           out.reproduced = verdict.reproduced;
           out.passes = verdict.passes;
+
           // A long output is not a failure: an expected output shorter than what was captured still
           // differs from it, so the verdict holds. Only an expected output as long cannot be judged.
           const undecidable = result.truncated && (test.step.expectedStdout?.length ?? -1) >= result.stdout.length;
-          out.error = undecidable ? this.t('delivery.truncated') : result.timedOut ? this.t('delivery.timeout') : null;
-          out.status = undecidable ? 'error'
-            : verdict.passes === true ? 'passed'
-              // The grader passed this test: a failing expectation says the recipe is wrong, not the code.
-              : verdict.passes === false ? (test.oracle.kind === 'passed' ? 'mismatch' : 'failed')
-                : 'ran';
+          out.error = undecidable
+            ? this.t('delivery.truncated')
+            : result.timedOut ? this.t('delivery.timeout') : null;
+          if (undecidable) {
+            out.status = 'error';
+          } else if (verdict.passes === true) {
+            out.status = 'passed';
+          } else if (verdict.passes === false) {
+            // The grader passed this test: a failing expectation says the recipe is wrong, not the code.
+            out.status = test.oracle.kind === 'passed' ? 'mismatch' : 'failed';
+          } else {
+            out.status = 'ran';
+          }
           publish();
         }
       }
+
       if (abort.signal.aborted) {
         vm.status = 'cancelled';
         stopRest('cancelled');
@@ -175,14 +190,21 @@ export class ReproductionService implements vscode.Disposable {
   }
 
   /**
-   * Runs one step: in the repository, or, when it has a setup, in a fresh temporary folder made
-   * from that setup, with `./<binary>` taken from the repository. The folder is always removed.
+   * Runs one step: in the repository, or, when it has a setup, in a fresh
+   * temporary folder made from that setup, with `./<binary>` taken from the
+   * repository. The folder is always removed.
    */
-  private async execute(root: string, step: TestStep, timeoutSeconds: number, signal: AbortSignal): Promise<CommandResult> {
+  private async execute(
+    root: string,
+    step: TestStep,
+    timeoutSeconds: number,
+    signal: AbortSignal,
+  ): Promise<CommandResult> {
     const command = step.command!;
     if (step.setup === undefined) {
       return executeLocal(root, { command, cwd: step.cwd, stdin: step.stdin, timeoutSeconds }, signal);
     }
+
     const binary = await safeProjectPath(root, posix.join(step.cwd ?? '.', command[0])).catch(() => null);
     if (!binary || !(await stat(binary).then(s => s.isFile(), () => false))) {
       throw new Error(this.t('reproduce.noBinary').replace('{name}', command[0]));

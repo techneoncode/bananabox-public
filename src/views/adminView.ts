@@ -18,6 +18,9 @@ const isExpiry = (value: unknown): value is number | null =>
   value === null || (Number.isInteger(value) && (value as number) > Date.now());
 const isText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.length <= max;
+const errorInfo = (error: unknown) => error instanceof AdminError
+  ? { code: error.code, message: error.message }
+  : { code: 'bad_response', message: String(error) };
 
 /** The admin dashboard of the sidebar; shown by `bananabox.isAdmin`, usable after an admin login. */
 export class AdminView implements vscode.WebviewViewProvider {
@@ -73,7 +76,7 @@ export class AdminView implements vscode.WebviewViewProvider {
       await action(token);
       this.set({ root: { admins: await this.service.admins(token) }, busy: false });
     } catch (error) {
-      const info = error instanceof AdminError ? { code: error.code, message: error.message } : { code: 'bad_response', message: String(error) };
+      const info = errorInfo(error);
       if (error instanceof AdminError && (error.status === 401 || error.status === 403)) {
         this.rootToken = undefined;
         return this.set({ root: undefined, busy: false, error: { code: 'root_rejected', message: info.message } });
@@ -102,9 +105,7 @@ export class AdminView implements vscode.WebviewViewProvider {
       const snapshot = await this.service.snapshot();
       this.set({ phase: 'dashboard', session: (await this.service.session()) ?? session, snapshot, busy: false });
     } catch (error) {
-      const info = error instanceof AdminError
-        ? { code: error.code, message: error.message }
-        : { code: 'bad_response', message: String(error) };
+      const info = errorInfo(error);
       if (info.code === 'session_expired') {
         return this.set({ phase: 'login', session: undefined, snapshot: undefined, busy: false, error: info });
       }
@@ -140,10 +141,7 @@ export class AdminView implements vscode.WebviewViewProvider {
           const session = await this.service.login(message.email.trim(), message.password);
           return this.run(async () => undefined, session);
         } catch (error) {
-          const info = error instanceof AdminError
-            ? { code: error.code, message: error.message }
-            : { code: 'bad_response', message: String(error) };
-          return this.set({ phase: 'login', busy: false, error: info });
+          return this.set({ phase: 'login', busy: false, error: errorInfo(error) });
         }
       case 'logout':
         await this.service.logout();
@@ -166,11 +164,21 @@ export class AdminView implements vscode.WebviewViewProvider {
         if (!Number.isInteger(message.id)) return;
         return this.runRoot((token) => this.service.deleteAdmin(token, message.id));
       case 'ban':
-        if (!isText(message.name, 64) || !SCOPES.includes(message.scope) || !isFeatures(message.features) || (message.reason !== undefined && !isText(message.reason, 200))) return;
+        if (!isText(message.name, 64) || !SCOPES.includes(message.scope)) return;
+        if (!isFeatures(message.features)) return;
+        if (message.reason !== undefined && !isText(message.reason, 200)) return;
         if (message.anonymous !== undefined && typeof message.anonymous !== 'boolean') return;
         if (message.label !== undefined && !isText(message.label, 64)) return;
         if (message.expiresAt !== undefined && !isExpiry(message.expiresAt)) return;
-        return this.run(() => this.service.ban({ name: message.name, scope: message.scope, features: message.features, reason: message.reason, anonymous: message.anonymous, label: message.label, expiresAt: message.expiresAt }));
+        return this.run(() => this.service.ban({
+          name: message.name,
+          scope: message.scope,
+          features: message.features,
+          reason: message.reason,
+          anonymous: message.anonymous,
+          label: message.label,
+          expiresAt: message.expiresAt,
+        }));
       case 'updateBan':
         if (!Number.isInteger(message.id)) return;
         if (message.features !== undefined && !isFeatures(message.features)) return;

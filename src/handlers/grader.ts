@@ -40,20 +40,20 @@ export async function runGrader(
   c.preparingGrader.add(project.id);
 
   const sessionToken = c.auth.accessToken;
+  const sameSession = () =>
+    c.auth.isSignedIn && c.auth.accessToken === sessionToken;
   try {
-    project = await c.projects.resolveResources(project.id) ?? project;
-    if (!c.auth.isSignedIn || c.auth.accessToken !== sessionToken) return false;
+    project = (await c.projects.resolveResources(project.id)) ?? project;
+    if (!sameSession()) return false;
 
     const target = project;
     await fresh(() => c.grader.load(target));
     if (!c.grader.get(project.id)?.canRun) {
-      c.toast(
-        'warn',
-        createT(config.language())(`grader.reason.${c.grader.get(project.id)?.reason}`),
-      );
+      const reason = c.grader.get(project.id)?.reason;
+      c.toast('warn', createT(config.language())(`grader.reason.${reason}`));
       return false;
     }
-    if (!c.auth.isSignedIn || c.auth.accessToken !== sessionToken) return false;
+    if (!sameSession()) return false;
     if (
       c.grader.get(project.id)?.running ||
       (c.grader.get(project.id)?.quota?.remaining ?? 1) <= 0
@@ -61,7 +61,7 @@ export async function runGrader(
       return false;
     }
     if (!checked && !(await c.preflight(project))) return false;
-    if (!c.auth.isSignedIn || c.auth.accessToken !== sessionToken) return false;
+    if (!sameSession()) return false;
 
     const quota = c.grader.get(project.id)?.quota;
     let decision: 'run' | 'runAlways' | 'push' | undefined = checked
@@ -73,9 +73,7 @@ export async function runGrader(
         git: await c.localGitState(project),
       });
     while (decision === 'push') {
-      if (!c.auth.isSignedIn || c.auth.accessToken !== sessionToken) {
-        return false;
-      }
+      if (!sameSession()) return false;
       const root = await c.localRoot(project);
       if (!root) return false;
       await vscode.window.withProgress(
@@ -94,7 +92,7 @@ export async function runGrader(
     }
     if (!decision) return false;
     if (decision === 'runAlways') void config.disableGraderConfirmation();
-    if (!c.auth.isSignedIn || c.auth.accessToken !== sessionToken) return false;
+    if (!sameSession()) return false;
 
     if (checked) {
       const git = await deliveryGitState(checked.root, checked.generated);
@@ -112,7 +110,7 @@ export async function runGrader(
     }
 
     await c.refreshRemoteCommit(project.id, true);
-    if (!c.auth.isSignedIn || c.auth.accessToken !== sessionToken) return false;
+    if (!sameSession()) return false;
     await c.grader.run(project);
     c.toast('info', createT(config.language())('delivery.requested'));
     return true;

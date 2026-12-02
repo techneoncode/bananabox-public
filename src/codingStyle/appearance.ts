@@ -4,230 +4,230 @@ import { validColor } from './config';
 import { localizeHtml, ui } from './messages';
 
 type Field = { key: string; label: string } & (
-    | { type: 'checkbox' | 'color' }
-    | { type: 'select'; values: string[] }
-    | { type: 'number'; min: number; max: number }
+  | { type: 'checkbox' | 'color' }
+  | { type: 'select'; values: string[] }
+  | { type: 'number'; min: number; max: number }
 );
 type Scope = 'user' | 'workspace' | 'folder';
 
 const CONFIGURATION_TARGETS: Record<Scope, vscode.ConfigurationTarget> = {
-    user: vscode.ConfigurationTarget.Global,
-    workspace: vscode.ConfigurationTarget.Workspace,
-    folder: vscode.ConfigurationTarget.WorkspaceFolder,
+  user: vscode.ConfigurationTarget.Global,
+  workspace: vscode.ConfigurationTarget.Workspace,
+  folder: vscode.ConfigurationTarget.WorkspaceFolder,
 };
 
 export const APPEARANCE_FIELDS: Field[] = [
-    {
-        key: 'inline.mode',
-        label: 'Display mode',
-        type: 'select',
-        values: ['off', 'compact', 'full'],
-    },
-    { key: 'inline.showLevel', label: 'Show severity', type: 'checkbox' },
-    {
-        key: 'inline.showRuleId',
-        label: 'Rule ID',
-        type: 'select',
-        values: ['auto', 'always', 'never'],
-    },
-    {
-        key: 'inline.showMessage',
-        label: 'Message',
-        type: 'select',
-        values: ['auto', 'always', 'never'],
-    },
-    {
-        key: 'inline.showMarker',
-        label: 'Show severity square',
-        type: 'checkbox',
-    },
-    {
-        key: 'inline.showClangWarnings',
-        label: 'Include compiler warnings',
-        type: 'checkbox',
-    },
-    {
-        key: 'inline.gap',
-        label: 'Space after code (characters)',
-        type: 'number',
-        min: 0,
-        max: 16,
-    },
-    {
-        key: 'inline.maxPerLine',
-        label: 'Messages per line (0 = all)',
-        type: 'number',
-        min: 0,
-        max: 10,
-    },
-    {
-        key: 'inline.box',
-        label: 'Stacked box for several messages',
-        type: 'select',
-        values: ['off', 'cursorLine', 'always'],
-    },
-    {
-        key: 'inline.maxMessageLength',
-        label: 'Maximum message length',
-        type: 'number',
-        min: 20,
-        max: 1000,
-    },
-    { key: 'inline.bold', label: 'Bold text', type: 'checkbox' },
-    { key: 'inline.italic', label: 'Italic text', type: 'checkbox' },
-    { key: 'inline.background', label: 'Message background', type: 'checkbox' },
-    { key: 'inline.underline', label: 'Code underline', type: 'checkbox' },
-    ...(['fatal', 'major', 'minor', 'info', 'function'] as const).flatMap(
-        bucket => ['foreground', 'background', 'underline'].map(part => ({
-            key: `inline.colors.${bucket}.${part}`,
-            label: `${bucket === 'function' ? 'Unauthorized function' : `${bucket[0].toUpperCase()}${bucket.slice(1)}`} ${part}`,
-            type: 'color' as const,
-        }))),
+  {
+    key: 'inline.mode',
+    label: 'Display mode',
+    type: 'select',
+    values: ['off', 'compact', 'full'],
+  },
+  { key: 'inline.showLevel', label: 'Show severity', type: 'checkbox' },
+  {
+    key: 'inline.showRuleId',
+    label: 'Rule ID',
+    type: 'select',
+    values: ['auto', 'always', 'never'],
+  },
+  {
+    key: 'inline.showMessage',
+    label: 'Message',
+    type: 'select',
+    values: ['auto', 'always', 'never'],
+  },
+  {
+    key: 'inline.showMarker',
+    label: 'Show severity square',
+    type: 'checkbox',
+  },
+  {
+    key: 'inline.showClangWarnings',
+    label: 'Include compiler warnings',
+    type: 'checkbox',
+  },
+  {
+    key: 'inline.gap',
+    label: 'Space after code (characters)',
+    type: 'number',
+    min: 0,
+    max: 16,
+  },
+  {
+    key: 'inline.maxPerLine',
+    label: 'Messages per line (0 = all)',
+    type: 'number',
+    min: 0,
+    max: 10,
+  },
+  {
+    key: 'inline.box',
+    label: 'Stacked box for several messages',
+    type: 'select',
+    values: ['off', 'cursorLine', 'always'],
+  },
+  {
+    key: 'inline.maxMessageLength',
+    label: 'Maximum message length',
+    type: 'number',
+    min: 20,
+    max: 1000,
+  },
+  { key: 'inline.bold', label: 'Bold text', type: 'checkbox' },
+  { key: 'inline.italic', label: 'Italic text', type: 'checkbox' },
+  { key: 'inline.background', label: 'Message background', type: 'checkbox' },
+  { key: 'inline.underline', label: 'Code underline', type: 'checkbox' },
+  ...(['fatal', 'major', 'minor', 'info', 'function'] as const).flatMap(
+    bucket => ['foreground', 'background', 'underline'].map(part => ({
+      key: `inline.colors.${bucket}.${part}`,
+      label: `${bucket === 'function' ? 'Unauthorized function' : `${bucket[0].toUpperCase()}${bucket.slice(1)}`} ${part}`,
+      type: 'color' as const,
+    }))),
 ];
 
 export function validAppearanceValue(key: string, value: unknown): boolean {
-    const field = APPEARANCE_FIELDS.find(field => field.key === key);
-    if (!field) return false;
-    if (value === null) return true;
-    switch (field.type) {
-        case 'color':
-            return validColor(value);
-        case 'checkbox':
-            return typeof value === 'boolean';
-        case 'select':
-            return typeof value === 'string' && field.values.includes(value);
-        case 'number':
-            return typeof value === 'number' && Number.isInteger(value)
-                && value >= field.min && value <= field.max;
-    }
+  const field = APPEARANCE_FIELDS.find(field => field.key === key);
+  if (!field) return false;
+  if (value === null) return true;
+  switch (field.type) {
+    case 'color':
+      return validColor(value);
+    case 'checkbox':
+      return typeof value === 'boolean';
+    case 'select':
+      return typeof value === 'string' && field.values.includes(value);
+    case 'number':
+      return typeof value === 'number' && Number.isInteger(value)
+        && value >= field.min && value <= field.max;
+  }
 }
 
 let panel: vscode.WebviewPanel | undefined;
 
 export function showAppearance(context: vscode.ExtensionContext): void {
-    if (panel) {
-        panel.reveal();
-        return;
+  if (panel) {
+    panel.reveal();
+    return;
+  }
+
+  const uri = vscode.window.activeTextEditor?.document.uri;
+  const folder = uri && vscode.workspace.getWorkspaceFolder(uri);
+  const current = vscode.window.createWebviewPanel(
+    'bananalens.appearance',
+    ui('Bananabox Coding Style · Appearance'),
+    vscode.ViewColumn.Active,
+    { enableScripts: true, localResourceRoots: [] },
+  );
+  panel = current;
+  const nonce = crypto.randomBytes(24).toString('base64');
+  current.webview.html = html(nonce);
+
+  const scopes: Scope[] = ['user'];
+  if (vscode.workspace.workspaceFolders?.length) scopes.push('workspace');
+  if (folder) scopes.push('folder');
+  let scope: Scope = 'user';
+  let saving = false;
+  let disposed = false;
+  const snapshot = () => {
+    if (disposed) return;
+    const config = vscode.workspace.getConfiguration('bananalens', uri);
+    const values = appearanceValues(config, scope);
+    void current.webview.postMessage({
+      type: 'settings',
+      values,
+      scopes,
+      scope,
+    });
+  };
+  const listener = current.webview.onDidReceiveMessage(async message => {
+    if (!message || typeof message !== 'object' || saving) return;
+    if (message.type === 'ready') {
+      if (scopes.includes(message.scope)) scope = message.scope;
+      snapshot();
+      return;
+    }
+    if (message.type === 'scope' && scopes.includes(message.scope)) {
+      scope = message.scope;
+      snapshot();
+      return;
+    }
+    if (message.type !== 'apply' || !message.values
+      || typeof message.values !== 'object'
+      || Array.isArray(message.values)) {
+      return;
     }
 
-    const uri = vscode.window.activeTextEditor?.document.uri;
-    const folder = uri && vscode.workspace.getWorkspaceFolder(uri);
-    const current = vscode.window.createWebviewPanel(
-        'bananalens.appearance',
-        ui('Bananabox Coding Style · Appearance'),
-        vscode.ViewColumn.Active,
-        { enableScripts: true, localResourceRoots: [] },
-    );
-    panel = current;
-    const nonce = crypto.randomBytes(24).toString('base64');
-    current.webview.html = html(nonce);
+    const entries = Object.entries(message.values);
+    if (entries.length > APPEARANCE_FIELDS.length
+      || !entries.every(
+        ([key, value]) => validAppearanceValue(key, value),
+      )) {
+      void current.webview.postMessage({
+        type: 'error',
+        text: ui('Check the values. Colours accept #RRGGBB or #RRGGBBAA, or an empty value for the theme.'),
+      });
+      return;
+    }
 
-    const scopes: Scope[] = ['user'];
-    if (vscode.workspace.workspaceFolders?.length) scopes.push('workspace');
-    if (folder) scopes.push('folder');
-    let scope: Scope = 'user';
-    let saving = false;
-    let disposed = false;
-    const snapshot = () => {
-        if (disposed) return;
-        const config = vscode.workspace.getConfiguration('bananalens', uri);
-        const values = appearanceValues(config, scope);
-        void current.webview.postMessage({
-            type: 'settings',
-            values,
-            scopes,
-            scope,
-        });
-    };
-    const listener = current.webview.onDidReceiveMessage(async message => {
-        if (!message || typeof message !== 'object' || saving) return;
-        if (message.type === 'ready') {
-            if (scopes.includes(message.scope)) scope = message.scope;
-            snapshot();
-            return;
-        }
-        if (message.type === 'scope' && scopes.includes(message.scope)) {
-            scope = message.scope;
-            snapshot();
-            return;
-        }
-        if (message.type !== 'apply' || !message.values
-            || typeof message.values !== 'object'
-            || Array.isArray(message.values)) {
-            return;
-        }
-
-        const entries = Object.entries(message.values);
-        if (entries.length > APPEARANCE_FIELDS.length
-            || !entries.every(
-                ([key, value]) => validAppearanceValue(key, value),
-            )) {
-            void current.webview.postMessage({
-                type: 'error',
-                text: ui('Check the values. Colours accept #RRGGBB or #RRGGBBAA, or an empty value for the theme.'),
-            });
-            return;
-        }
-
-        saving = true;
-        try {
-            const target = CONFIGURATION_TARGETS[scope];
-            const config = vscode.workspace.getConfiguration('bananalens', uri);
-            for (const [key, value] of entries) {
-                await config.update(
-                    key,
-                    value === null ? undefined : value,
-                    target,
-                );
-            }
-            snapshot();
-            void current.webview.postMessage({ type: 'saved' });
-        } catch (error) {
-            void current.webview.postMessage({
-                type: 'error',
-                text: ui('Settings could not be saved: {error}', { error: String(error) }),
-            });
-        } finally {
-            saving = false;
-        }
+    saving = true;
+    try {
+      const target = CONFIGURATION_TARGETS[scope];
+      const config = vscode.workspace.getConfiguration('bananalens', uri);
+      for (const [key, value] of entries) {
+        await config.update(
+          key,
+          value === null ? undefined : value,
+          target,
+        );
+      }
+      snapshot();
+      void current.webview.postMessage({ type: 'saved' });
+    } catch (error) {
+      void current.webview.postMessage({
+        type: 'error',
+        text: ui('Settings could not be saved: {error}', { error: String(error) }),
+      });
+    } finally {
+      saving = false;
+    }
+  });
+  const settingsListener =
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (!saving && event.affectsConfiguration('bananalens.inline')) {
+        snapshot();
+      }
     });
-    const settingsListener =
-        vscode.workspace.onDidChangeConfiguration(event => {
-            if (!saving && event.affectsConfiguration('bananalens.inline')) {
-                snapshot();
-            }
-        });
-    current.onDidDispose(() => {
-        disposed = true;
-        listener.dispose();
-        settingsListener.dispose();
-        if (panel === current) panel = undefined;
-    });
-    context.subscriptions.push(current);
+  current.onDidDispose(() => {
+    disposed = true;
+    listener.dispose();
+    settingsListener.dispose();
+    if (panel === current) panel = undefined;
+  });
+  context.subscriptions.push(current);
 }
 
 function appearanceValues(
-    config: vscode.WorkspaceConfiguration,
-    scope: Scope,
+  config: vscode.WorkspaceConfiguration,
+  scope: Scope,
 ) {
-    const values: Record<string, unknown> = {};
-    for (const field of APPEARANCE_FIELDS) {
-        const setting = config.inspect(field.key);
-        values[field.key] = (scope === 'folder'
-            ? setting?.workspaceFolderValue
-            : undefined)
-            ?? (scope !== 'user' ? setting?.workspaceValue : undefined)
-            ?? setting?.globalValue
-            ?? setting?.defaultValue;
-    }
-    return values;
+  const values: Record<string, unknown> = {};
+  for (const field of APPEARANCE_FIELDS) {
+    const setting = config.inspect(field.key);
+    values[field.key] = (scope === 'folder'
+      ? setting?.workspaceFolderValue
+      : undefined)
+      ?? (scope !== 'user' ? setting?.workspaceValue : undefined)
+      ?? setting?.globalValue
+      ?? setting?.defaultValue;
+  }
+  return values;
 }
 
 function fieldHtml(field: Field) {
-    const id = field.key;
-    const label = ui(field.label);
-    if (field.type === 'color') {
-        return `<div class="field colour">
+  const id = field.key;
+  const label = ui(field.label);
+  if (field.type === 'color') {
+    return `<div class="field colour">
     <label for="${id}">${label}</label>
     <div class="colour-inputs">
         <input type="color" data-picker="${id}" aria-label="Pick ${label}">
@@ -237,19 +237,19 @@ function fieldHtml(field: Field) {
         <button type="button" data-theme="${id}">Theme</button>
     </div>
 </div>`;
-    }
-    let input: string;
+  }
+  let input: string;
     if (field.type === 'select') {
-        const options = field.values
-            .map(value => `<option value="${value}">${value}</option>`)
-            .join('');
-        input = `<select id="${id}" data-key="${id}">${options}</select>`;
+      const options = field.values
+        .map(value => `<option value="${value}">${value}</option>`)
+        .join('');
+      input = `<select id="${id}" data-key="${id}">${options}</select>`;
     } else {
-        const bounds = field.type === 'number'
-            ? `min="${field.min}" max="${field.max}" step="1" required`
-            : '';
-        input =
-            `<input id="${id}" data-key="${id}" type="${field.type}" ${bounds}>`;
+      const bounds = field.type === 'number'
+        ? `min="${field.min}" max="${field.max}" step="1" required`
+        : '';
+      input =
+        `<input id="${id}" data-key="${id}" type="${field.type}" ${bounds}>`;
     }
     return `<div class="field"><label for="${id}">${label}</label>${input}</div>`;
 }
@@ -257,8 +257,8 @@ function fieldHtml(field: Field) {
 const html = (nonce: string) => localizeHtml(pageHtml(nonce));
 
 function pageHtml(nonce: string) {
-    const fields = APPEARANCE_FIELDS.map(fieldHtml);
-    const split = APPEARANCE_FIELDS.findIndex(field => field.type === 'color');
+  const fields = APPEARANCE_FIELDS.map(fieldHtml);
+  const split = APPEARANCE_FIELDS.findIndex(field => field.type === 'color');
     return `<!DOCTYPE html>
 <html lang="en">
 <head>

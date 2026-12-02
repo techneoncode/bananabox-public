@@ -26,9 +26,6 @@ api.json
 worker/**
 .admin_token
 *.vsix
-.impeccable/**
-DESIGN.md
-PRODUCT.md
 .claude/**
 images/banner.png
 clion/**

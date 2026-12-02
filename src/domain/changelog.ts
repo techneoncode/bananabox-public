@@ -19,30 +19,43 @@ function isVersion(value: string): boolean {
 }
 
 /**
- * Reads the `## [<version>] - <date>` sections of a Keep a Changelog file. Sections that are not
- * a semver version (such as `[Unreleased]`) are skipped, and so is anything inside a code fence.
+ * Reads the `## [<version>] - <date>` sections of a Keep a Changelog file.
+ * Non-semver headings such as `[Unreleased]` are skipped, and so is anything
+ * inside a code fence.
  */
 export function parseChangelog(markdown: string): ChangelogEntry[] {
   const entries: ChangelogEntry[] = [];
   let current: { version: string; date: string; lines: string[] } | undefined;
   let fenced = false;
+  const close = () => {
+    if (!current) return;
+    const { version, date, lines } = current;
+    entries.push({ version, date, body: lines.join('\n').trim() });
+  };
   for (const line of markdown.replace(/\r\n?/g, '\n').split('\n')) {
     if (/^(```|~~~)/.test(line)) fenced = !fenced;
     if (!fenced && line.startsWith('## ')) {
-      if (current) entries.push({ version: current.version, date: current.date, body: current.lines.join('\n').trim() });
+      close();
       const match = HEADING.exec(line);
-      current = match && isVersion(match[1]) ? { version: match[1], date: match[2] ?? '', lines: [] } : undefined;
+      current = match && isVersion(match[1])
+        ? { version: match[1], date: match[2] ?? '', lines: [] }
+        : undefined;
     } else {
       current?.lines.push(line);
     }
   }
-  if (current) entries.push({ version: current.version, date: current.date, body: current.lines.join('\n').trim() });
+  close();
   return entries;
 }
 
 /** The entries newer than `installed` and not newer than `target`, newest first. */
-export function selectChangelog(entries: ChangelogEntry[], installed: string, target: string): ChangelogEntry[] {
+export function selectChangelog(
+  entries: ChangelogEntry[],
+  installed: string,
+  target: string,
+): ChangelogEntry[] {
   return entries
-    .filter((entry) => compareVersions(entry.version, installed) > 0 && compareVersions(entry.version, target) <= 0)
+    .filter(e => compareVersions(e.version, installed) > 0
+      && compareVersions(e.version, target) <= 0)
     .sort((a, b) => compareVersions(b.version, a.version));
 }

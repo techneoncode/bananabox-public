@@ -16,17 +16,20 @@ export function registerAvailabilityActions(
       if (remoteFeatures.status.update !== 'installed') return;
       await vscode.commands.executeCommand('workbench.action.reloadWindow');
     }),
-    vscode.commands.registerCommand('bananabox.postponeUpdate', () => remote.postponeUpdate?.()),
-    vscode.commands.registerCommand('bananabox.appeal', () => {
-      return vscode.env.openExternal(
-        vscode.Uri.parse('https://teams.microsoft.com/'),
-      );
-    }),
+    vscode.commands.registerCommand(
+      'bananabox.postponeUpdate',
+      () => remote.postponeUpdate?.(),
+    ),
+    vscode.commands.registerCommand(
+      'bananabox.appeal',
+      () => vscode.env.openExternal(vscode.Uri.parse('https://teams.microsoft.com/')),
+    ),
     vscode.commands.registerCommand('bananabox.uninstall', async () => {
       if (remoteFeatures.status.uninstall === 'uninstalling'
         || remoteFeatures.status.uninstall === 'uninstalled') {
         return;
       }
+
       remoteFeatures.set({
         ...remoteFeatures.status,
         uninstall: 'uninstalling',
@@ -65,6 +68,7 @@ export function registerAvailabilityActions(
         );
         return;
       }
+
       await vscode.window.showInformationMessage(
         t('availability.versionInfo', {
           installed: state.installedVersion,

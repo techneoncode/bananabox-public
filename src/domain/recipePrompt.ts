@@ -10,7 +10,13 @@ export interface PromptTest {
   passed: boolean;
   comment: string;
   /** A recipe already tried for this test, and what it gave locally: the model is asked to fix it. */
-  previous?: { step: TestStep; exit: number | null; stdout: string; stderr: string; timedOut: boolean };
+  previous?: {
+    step: TestStep;
+    exit: number | null;
+    stdout: string;
+    stderr: string;
+    timedOut: boolean;
+  };
 }
 
 export interface PromptInput {
@@ -29,13 +35,19 @@ const FIELD_MAX = 160;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * Keeps the parts of the subject that say how the program is called. PDF text comes as lines
- * without blank lines between paragraphs, so this works on lines: each line that calls the binary,
- * shows its usage, a hinted flag or an exit code opens a window of the lines after it (examples
- * and their output). Windows are taken best first until the budget is spent, then put back in
+ * Keeps the parts of the subject that say how the program is called. PDF text
+ * comes as lines without blank lines between paragraphs, so this works on
+ * lines. A line that calls the binary, shows its usage, a hinted flag or an
+ * exit code opens a window of the lines after it (examples and their output).
+ * Windows are taken best first until the budget is spent, then put back in
  * document order with "…" where lines were skipped.
  */
-export function subjectExcerpt(subject: string, hints: readonly string[], binary: string | null, max = SUBJECT_MAX): string {
+export function subjectExcerpt(
+  subject: string,
+  hints: readonly string[],
+  binary: string | null,
+  max = SUBJECT_MAX,
+): string {
   const lines = subject.replace(/\r\n?/g, '\n').split('\n')
     .map(l => l.replace(/[ \t]+/g, ' ').trim())
     .map(l => (l.length > LINE_MAX ? `${l.slice(0, LINE_MAX)}…` : l));
@@ -54,13 +66,18 @@ export function subjectExcerpt(subject: string, hints: readonly string[], binary
     if (flags.some(f => f.test(line))) score += 4;
     if (/\b84\b/.test(line)) score += 2;
     if (/(^|\s)-[a-zA-Z]\b/.test(line)) score += 1;
-    if (score > 0) windows.push({ line: i, end: Math.min(lines.length - 1, i + (score >= 4 ? 8 : 2)), score });
+    if (score > 0) {
+      const end = Math.min(lines.length - 1, i + (score >= 4 ? 8 : 2));
+      windows.push({ line: i, end, score });
+    }
   });
   const kept = new Set<number>();
   let used = 0;
-  // Best lines first; each brings the line before it and the lines after it while they fit.
+  // Best lines first. Each brings the line before it and the lines after it,
+  // while they fit.
   for (const w of windows.sort((a, b) => b.score - a.score || a.line - b.line)) {
-    for (const i of [w.line, w.line - 1, ...Array.from({ length: w.end - w.line }, (_, k) => w.line + 1 + k)]) {
+    const after = Array.from({ length: w.end - w.line }, (_, k) => w.line + 1 + k);
+    for (const i of [w.line, w.line - 1, ...after]) {
       if (i < 0 || kept.has(i) || !lines[i]) continue;
       if (used + lines[i].length + 1 > max) break;
       kept.add(i);
@@ -81,12 +98,15 @@ const oneLine = (s: string) => s.replace(/\r?\n/g, '\\n').replace(/\s+/g, ' ').t
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…` : s);
 
 /**
- * What the grader reported for a failing test, from the parsed comment rather than its raw text:
- * the Epilog's exit code and messages are what tell which call the test made.
+ * What the grader reported for a failing test, from the parsed comment rather
+ * than its raw text. The Epilog's exit code and messages tell which call the
+ * test made.
  */
 export function describeFailure(comment: string): string {
   const o = parseTestComment(comment);
-  const field = (label: string, v: string | undefined) => (v === undefined ? [] : [`${label}: ${cut(oneLine(v), FIELD_MAX) || '(empty)'}`]);
+  const field = (label: string, v: string | undefined) => (
+    v === undefined ? [] : [`${label}: ${cut(oneLine(v), FIELD_MAX) || '(empty)'}`]
+  );
   switch (o.kind) {
     case 'output':
       return [
@@ -105,7 +125,7 @@ export function describeFailure(comment: string): string {
   }
 }
 
-/** A recipe tried locally and what it gave, so the model can correct it instead of guessing again. */
+/** A recipe tried locally and its result, so the model corrects it, not guesses again. */
 export function describeAttempt(passed: boolean, previous: NonNullable<PromptTest['previous']>): string {
   const { step } = previous;
   const tried = [
@@ -136,18 +156,23 @@ export function expectedOutcome(name: string): 'error' | 'success' {
 }
 
 /**
- * The single user message sent to Copilot (the API has no system role). Kept short: what a grader
- * test is, rules, a compact schema, one example, then the data in tags the model must not obey.
+ * The single user message sent to Copilot (the API has no system role). Kept
+ * short: what a grader test is, rules, a compact schema, one example, then the
+ * data in tags the model must not obey.
  */
-export function buildRecipePrompt(input: PromptInput, subjectMax = SUBJECT_MAX): string {
+export function buildRecipePrompt(
+  input: PromptInput,
+  subjectMax = SUBJECT_MAX,
+): string {
   const binary = input.binary ?? 'PROGRAM';
   const n = input.tests.length;
   const hints = [...new Set(input.tests.flatMap(t => flagHints(t.name)))];
-  // Numbered: the model answers by id instead of copying long names, and cannot lose count.
+  // Numbered, so the model answers by id instead of copying long names.
   const tests = input.tests.map((t, i) => {
     const hint = flagHints(t.name);
     const about = t.about ? ` | about: ${cut(oneLine(t.about), FIELD_MAX)}` : '';
-    const head = `#${i + 1} | ${oneLine(t.task)} | ${oneLine(t.name)}${about}${hint.length ? ` | flag ${hint.join(' ')}` : ''} | expect ${expectedOutcome(t.name)}`;
+    const flag = hint.length ? ` | flag ${hint.join(' ')}` : '';
+    const head = `#${i + 1} | ${oneLine(t.task)} | ${oneLine(t.name)}${about}${flag} | expect ${expectedOutcome(t.name)}`;
     const line = t.passed ? `${head} | passed` : `${head} | FAILED | ${describeFailure(t.comment)}`;
     return t.previous ? `${line}\n   ${describeAttempt(t.passed, t.previous)}` : line;
   });

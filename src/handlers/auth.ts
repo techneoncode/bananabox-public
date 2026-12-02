@@ -1,5 +1,10 @@
 import * as vscode from 'vscode';
-import { BrowserAuthError, detectBrowsers, findBrowser, type DetectedBrowser } from '../auth/browser';
+import {
+  BrowserAuthError,
+  detectBrowsers,
+  findBrowser,
+  type DetectedBrowser,
+} from '../auth/browser';
 import { browserProfileDir, captureRedirect } from '../auth/capture';
 import {
   buildAuthRequest,
@@ -25,8 +30,11 @@ export function authChanged(c: Controller, a: AuthVM): void {
   }
 
   if (a.status === 'signedIn' && c.sessionToken !== c.auth.accessToken) {
-    // A silent renewal rotates the token of the same account: keep what is on screen (and the scroll) as it is.
-    const renewed = c.sessionToken !== undefined && previousLogin !== undefined && previousLogin === a.login;
+    // A silent renewal rotates the token of the same account: keep what is on
+    // screen, scroll included.
+    const renewed = c.sessionToken !== undefined
+      && previousLogin !== undefined
+      && previousLogin === a.login;
     c.sessionToken = c.auth.accessToken;
     if (renewed) return c.schedulePush();
     c.projects.reset();
@@ -72,9 +80,15 @@ export function authChanged(c: Controller, a: AuthVM): void {
   c.schedulePush();
 }
 
-/**
- * Office 365 sign-in, same flow as my.epitech.eu (authorization code + PKCE).
- */
+function announceSignedIn(c: Controller): void {
+  void vscode.window.showInformationMessage(
+    tr('Bananabox: signed in as {name}.', {
+      name: c.auth.snapshot.firstname ?? c.auth.snapshot.login ?? '',
+    }),
+  );
+}
+
+/** Office 365 sign-in, the same flow as my.epitech.eu (code + PKCE). */
 export async function signInMicrosoft(
   c: Controller,
   opts: { paste?: boolean } = {},
@@ -85,7 +99,11 @@ export async function signInMicrosoft(
   c.abortBrowser();
 
   const executable = opts.paste ? undefined : findBrowser(config.browserPath());
-  if (!executable) return c.signInWithPaste(opts.paste ? undefined : tr('No Chrome, Edge, Brave, Chromium or Firefox found.'));
+  if (!executable) {
+    return c.signInWithPaste(
+      opts.paste ? undefined : tr('No Chrome, Edge, Brave, Chromium or Firefox found.'),
+    );
+  }
   const outcome = await c.signInWithBrowser(executable);
   if (typeof outcome === 'object') return c.signInWithPaste(outcome.unavailable);
 }
@@ -109,8 +127,15 @@ export async function signIn(c: Controller): Promise<void> {
   return signInWithToken(c, token);
 }
 
-/** Token pasted on the sign-in page or in the prompt; a failure shows on the page (and here, with a retry). */
-export async function signInWithToken(c: Controller, token: string, fromPage = false): Promise<void> {
+/**
+ * Token pasted on the sign-in page or in the prompt. A failure shows on the
+ * page, and here too unless it came from the page.
+ */
+export async function signInWithToken(
+  c: Controller,
+  token: string,
+  fromPage = false,
+): Promise<void> {
   c.openHomeAfterSignIn = true;
   if (!remoteFeatures.status.myApiActive || c.auth.snapshot.busy) return;
   // The header is often copied whole.
@@ -124,9 +149,7 @@ export async function signInWithToken(c: Controller, token: string, fromPage = f
       () => c.auth.signIn(token),
     );
     if (!c.auth.isSignedIn) return;
-    void vscode.window.showInformationMessage(
-      tr('Bananabox: signed in as {name}.', { name: c.auth.snapshot.firstname ?? c.auth.snapshot.login ?? '' }),
-    );
+    announceSignedIn(c);
   } catch (e) {
     if (fromPage) return;
     const choice = await vscode.window.showErrorMessage(
@@ -144,7 +167,7 @@ export function browserChoices(): (DetectedBrowser & { selected: boolean })[] {
   return detectBrowsers(own).map((b) => ({ ...b, selected: b.path === used }));
 }
 
-/** Only a detected browser can be picked from the page; any other path goes through the setting. */
+/** Only detected browsers can be picked here; other paths go through the setting. */
 export async function selectBrowser(path: string): Promise<void> {
   if (!browserChoices().some((b) => b.path === path)) return;
   await vscode.workspace
@@ -173,9 +196,7 @@ export async function signOut(c: Controller) {
   c.schedulePush();
 }
 
-/**
- * Completes the paste fallback from the pasted address (or `code=…` string).
- */
+/** Completes the paste fallback from the pasted address or `code=…` string. */
 export async function submitRedirect(c: Controller, input: string) {
   c.openHomeAfterSignIn = true;
   const request = c.pendingAuth;
@@ -193,11 +214,7 @@ export async function submitRedirect(c: Controller, input: string) {
     const tokens = await redeemAuthCode(code, request.codeVerifier);
     c.pendingAuth = undefined;
     await c.auth.signIn(tokens.idToken, { msRefresh: tokens.refreshToken });
-    if (c.auth.isSignedIn) {
-      void vscode.window.showInformationMessage(
-        tr('Bananabox: signed in as {name}.', { name: c.auth.snapshot.firstname ?? c.auth.snapshot.login ?? '' }),
-      );
-    }
+    if (c.auth.isSignedIn) announceSignedIn(c);
   } catch (e) {
     c.pendingAuth = undefined;
     await c.failSignIn((e as Error).message);
@@ -265,11 +282,7 @@ export async function signInWithBrowser(
       msRefresh: tokens.refreshToken,
       viaBrowser: true,
     });
-    if (c.auth.isSignedIn) {
-      void vscode.window.showInformationMessage(
-        tr('Bananabox: signed in as {name}.', { name: c.auth.snapshot.firstname ?? c.auth.snapshot.login ?? '' }),
-      );
-    }
+    if (c.auth.isSignedIn) announceSignedIn(c);
     return 'done';
   } catch (e) {
     if (e instanceof BrowserAuthError && e.code === 'unavailable') {
@@ -292,7 +305,11 @@ export async function signInWithBrowser(
 export async function signInWithPaste(c: Controller, reason?: string) {
   const request = c.pendingAuth ?? buildAuthRequest();
   c.pendingAuth = request;
-  c.auth.setPending({ url: request.url, mode: 'paste', ...(reason && { reason }) });
+  c.auth.setPending({
+    url: request.url,
+    mode: 'paste',
+    ...(reason && { reason }),
+  });
   await vscode.env.openExternal(vscode.Uri.parse(request.url));
 }
 

@@ -111,7 +111,7 @@ const BROWSER_NAMES: Record<BrowserId, string> = {
   other: '',
 };
 
-/** Which browser an executable path is (`chromium` before `chrome`: Windows Chromium ships a chrome.exe). */
+/** `chromium` is tested before `chrome`: Windows Chromium ships a chrome.exe. */
 export function browserId(executable: string): BrowserId {
   const p = executable.toLowerCase();
   return p.includes('firefox') ? 'firefox'
@@ -128,7 +128,10 @@ export interface DetectedBrowser {
   path: string;
 }
 
-/** Installed browsers, one per kind (first candidate found wins), plus the user's own path if it is something else. */
+/**
+ * Installed browsers, one per kind (first candidate found wins), plus the
+ * user's own path if it is something else.
+ */
 export function detectBrowsers(
   override: string | undefined,
   deps: FindDeps = {},
@@ -149,7 +152,11 @@ export function detectBrowsers(
   const own = override?.trim();
   if (own && exists(own) && !found.some((b) => b.path === own)) {
     const id = browserId(own);
-    found.push({ id, name: BROWSER_NAMES[id] || (own.split(/[\\/]/).pop() ?? own), path: own });
+    found.push({
+      id,
+      name: BROWSER_NAMES[id] || (own.split(/[\\/]/).pop() ?? own),
+      path: own,
+    });
   }
   return found;
 }

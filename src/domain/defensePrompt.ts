@@ -3,10 +3,10 @@ import { jsonList } from './recipeSuggestion';
 import type { DefenseKind, DefensePrep, DefenseQuestion } from '../shared/types';
 
 /**
- * Prompts for the defense rehearsal. Two requests, both a single user message (the API has no
- * system role), both deterministic so the answer cache works:
- * - questions: the project map and a few chosen function bodies; each question comes with a
- *   short answer key written while the model sees the code;
+ * Prompts for the defense rehearsal. Two requests, both a single user message
+ * (the API has no system role), both deterministic so the answer cache works:
+ * - questions: the project map and a few chosen function bodies. Each question
+ *   comes with a short answer key written while the model sees the code.
  * - grading: question, key and answer only. No code is sent again.
  */
 
@@ -16,13 +16,22 @@ const TEXT_MAX = 400;
 const KEY_MAX = 300;
 const FEEDBACK_MAX = 400;
 export const ANSWER_MAX = 1500;
-const KINDS: readonly DefenseKind[] = ['flow', 'algo', 'change', 'tests', 'robust'];
+const KINDS: readonly DefenseKind[] = [
+  'flow', 'algo', 'change', 'tests', 'robust',
+];
 
 const language = (lang: string) => (lang === 'fr' ? 'French' : 'English');
 
-export function buildQuestionPrompt(input: { lang: string; digest: Digest; subject: string; n?: number }): string {
+export function buildQuestionPrompt(input: {
+  lang: string;
+  digest: Digest;
+  subject: string;
+  n?: number;
+}): string {
   const n = input.n ?? QUESTIONS;
-  const code = input.digest.bodies.map(b => `@@ ${b.path} ${b.fn}\n${b.code}`).join('\n');
+  const code = input.digest.bodies
+    .map(b => `@@ ${b.path} ${b.fn}\n${b.code}`)
+    .join('\n');
   return [
     `You are an Epitech teacher running a project defense: an oral review where you ask the student about their own code to find what they do not understand or did not write. Write exactly ${n} questions. Reply with ONE JSON object and nothing else.`,
     'Real examples: "explain your program from main, simply"; "did you write unit tests?"; "which sort did you use, how does it work?"; "to add a %k flag to your printf, what do you change?"; "to show a bear sprite instead of the goose, how?".',
@@ -41,11 +50,14 @@ export function buildQuestionPrompt(input: { lang: string; digest: Digest; subje
 }
 
 const str = (v: unknown, max: number): string | null =>
-  typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : null;
+  typeof v === 'string' && v.trim() && v.trim().length <= max
+    ? v.trim()
+    : null;
 
 /**
- * Validated questions, numbered from 1. An entry without a question or a key is dropped; a file
- * Copilot made up is cleared rather than trusted. `outline` places the function on a line.
+ * Validated questions, numbered from 1. An entry without a question or a key is
+ * dropped. A file Copilot made up is cleared rather than trusted. `outline`
+ * places the function on a line.
  */
 export function parseQuestions(
   raw: string,
@@ -56,10 +68,14 @@ export function parseQuestions(
   for (const e of jsonList(raw, 'q')) {
     if (out.length >= MAX_QUESTIONS || !e || typeof e !== 'object') continue;
     const o = e as Record<string, unknown>;
-    const text = str(o.t, TEXT_MAX), key = str(o.a, KEY_MAX);
+    const text = str(o.t, TEXT_MAX);
+    const key = str(o.a, KEY_MAX);
     if (!text || !key) continue;
     const file = typeof o.f === 'string' && files.has(o.f) ? o.f : null;
-    const fn = file && typeof o.fn === 'string' && /^[\w:~]{1,128}$/.test(o.fn) ? o.fn : null;
+    const fn = file && typeof o.fn === 'string'
+      && /^[\w:~]{1,128}$/.test(o.fn)
+      ? o.fn
+      : null;
     const at = fn ? outline.find(x => x.path === file && x.name === fn) : undefined;
     out.push({
       id: out.length + 1,
@@ -75,7 +91,10 @@ export function parseQuestions(
   return out;
 }
 
-export function buildGradePrompt(input: { lang: string; items: ReadonlyArray<{ id: number; question: string; key: string; answer: string }> }): string {
+export function buildGradePrompt(input: {
+  lang: string;
+  items: ReadonlyArray<{ id: number; question: string; key: string; answer: string }>;
+}): string {
   const fr = input.lang === 'fr';
   return [
     'You grade a student\'s oral defense answers about their own code, like an Epitech teacher. Compare each answer with its key (facts from the code). Reply with ONE JSON object and nothing else.',
@@ -87,14 +106,24 @@ export function buildGradePrompt(input: { lang: string; items: ReadonlyArray<{ i
   ].join('\n');
 }
 
-export function parseGrades(raw: string, ids: ReadonlySet<number>): Map<number, { score: 0 | 1 | 2; feedback: string }> {
+export function parseGrades(
+  raw: string,
+  ids: ReadonlySet<number>,
+): Map<number, { score: 0 | 1 | 2; feedback: string }> {
   const out = new Map<number, { score: 0 | 1 | 2; feedback: string }>();
   for (const e of jsonList(raw, 'a')) {
     const o = (e ?? {}) as Record<string, unknown>;
-    const id = o.i, score = o.s;
-    if (typeof id !== 'number' || !ids.has(id) || out.has(id) || (score !== 0 && score !== 1 && score !== 2)) continue;
+    const id = o.i;
+    const score = o.s;
+    if (typeof id !== 'number' || !ids.has(id) || out.has(id)
+      || (score !== 0 && score !== 1 && score !== 2)) {
+      continue;
+    }
     const fb = typeof o.fb === 'string' ? o.fb.trim() : '';
-    out.set(id, { score, feedback: fb.length > FEEDBACK_MAX ? `${fb.slice(0, FEEDBACK_MAX)}…` : fb });
+    out.set(id, {
+      score,
+      feedback: fb.length > FEEDBACK_MAX ? `${fb.slice(0, FEEDBACK_MAX)}…` : fb,
+    });
   }
   if (!out.size) throw new Error('Copilot did not grade any answer.');
   return out;
@@ -110,5 +139,10 @@ export function pendingAnswers(prep: DefensePrep): DefenseQuestion[] {
 
 /** What the page may show: a question's key only once it has been graded. */
 export function visiblePrep(prep: DefensePrep): DefensePrep {
-  return { ...prep, questions: prep.questions.map(q => (prep.grades[q.id] ? q : { ...q, key: undefined })) };
+  return {
+    ...prep,
+    questions: prep.questions.map(q => (
+      prep.grades[q.id] ? q : { ...q, key: undefined }
+    )),
+  };
 }

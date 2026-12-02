@@ -25,6 +25,7 @@ function validMakefile(raw: unknown): SubjectMakefile | undefined {
   const { rules, binary } = raw as SubjectMakefile;
   const names = validateFunctionNames(rules);
   if (!names) return undefined;
+
   return {
     rules: names,
     ...(typeof binary === 'string' && /^[\w.\-/]{1,128}$/.test(binary)
@@ -34,8 +35,9 @@ function validMakefile(raw: unknown): SubjectMakefile | undefined {
 }
 
 /**
- * The allowed functions a project's subject lists. Read once (one subject download), then kept in VS Code
- * storage; read again only when the student asks. The PDF never touches the disk.
+ * The allowed functions a project's subject lists. The subject is read once and
+ * the result kept in VS Code storage; it is read again only when the student
+ * asks. The PDF never touches the disk.
  */
 export class SubjectFunctions {
   private readonly reading = new Map<string, Promise<SubjectFunctionsVM>>();
@@ -52,7 +54,8 @@ export class SubjectFunctions {
   ) {}
 
   private key(scope: string, projectId: number) {
-    // v2: lists read before 1.7.1 missed most subject wordings, so every subject is read once more.
+    // v2: lists read before 1.7.1 missed most subject wordings, so every
+    // subject is read once more.
     return `bananabox.subjectFunctions.v2:${encodeURIComponent(scope)}:${projectId}`;
   }
 
@@ -73,15 +76,15 @@ export class SubjectFunctions {
 
   get(scope: string, projectId: number): SubjectFunctionsVM {
     const k = this.key(scope, projectId);
+    const s = this.stored(scope, projectId);
     if (this.reading.has(k)) {
       return {
         status: 'reading',
-        names: this.stored(scope, projectId)?.names ?? [],
-        forbidden: this.stored(scope, projectId)?.forbidden,
+        names: s?.names ?? [],
+        forbidden: s?.forbidden,
       };
     }
 
-    const s = this.stored(scope, projectId);
     if (s) {
       return {
         status: s.names.length || s.forbidden?.length ? 'found' : 'none',
@@ -119,6 +122,7 @@ export class SubjectFunctions {
     ) {
       return current;
     }
+
     const failure = this.failed.get(k);
     if (!force && failure && this.now() - failure.at < RETRY_MS) return current;
 
@@ -165,7 +169,7 @@ export class SubjectFunctions {
     }
   }
 
-  /** Sign-out or account change: forget reads in memory (stored lists are per account already). */
+  /** Sign-out or account change. Stored lists are already per account, so only the failures go. */
   clear(): void {
     this.failed.clear();
   }

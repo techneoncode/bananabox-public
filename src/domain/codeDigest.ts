@@ -1,9 +1,10 @@
 import { maskC } from './forbiddenFunctions';
 
 /**
- * A compact view of a student's project for Copilot: the map of every source file with its
- * functions, plus the bodies of the functions a defense teacher is most likely to ask about,
- * picked locally under a character budget so a request stays a few thousand tokens.
+ * A compact view of a student's project for Copilot: a map of every source file
+ * with its functions, plus the bodies of the functions a defense teacher is
+ * most likely to ask about. Both fit a character budget so a request stays a
+ * few thousand tokens.
  */
 
 export interface Definition {
@@ -32,26 +33,30 @@ const BODY_MAX = 2500;
 const PARAMS_MAX = 60;
 const KEYWORDS = /sort|pars|flag|algo|tree|hash|search|path|load|sprite|texture|event|exec|eval|handle|dispatch|command|cmd/i;
 const SIDE = /(?:^|\/)(?:lib|libs|tests?|unit_tests|bonus)\//i;
-const CONTROL = new Set(['if', 'for', 'while', 'switch', 'return', 'sizeof', 'catch']);
+const CONTROL = new Set([
+  'if', 'for', 'while', 'switch', 'return', 'sizeof', 'catch',
+]);
 
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /**
- * Top-level function definitions and initialized arrays (dispatch tables) of a C or C++ file.
- * Works on the masked text, so braces in comments and strings do not count. `namespace` and
- * `extern "C"` blocks are seen through.
+ * Top-level function definitions and initialized arrays (dispatch tables) of a
+ * C or C++ file. Works on the masked text, so braces in comments and strings
+ * do not count. `namespace` and `extern "C"` blocks are seen through.
  */
 export function outlineC(text: string): Definition[] {
   const masked = maskC(text);
   const out: Definition[] = [];
-  const stack: boolean[] = []; // true: a block that is seen through
+  // true for a block that is seen through
+  const stack: boolean[] = [];
   let open = -1;
   for (let i = 0; i < masked.length; i++) {
     const ch = masked[i];
     if (ch === '{') {
       const depth = stack.filter(x => !x).length;
       const before = masked.slice(Math.max(0, i - 200), i);
-      const through = depth === 0 && /(?:\bnamespace\b[\w:\s]*|\bextern\s*)$/.test(before);
+      const through = depth === 0
+        && /(?:\bnamespace\b[\w:\s]*|\bextern\s*)$/.test(before);
       if (depth === 0 && !through) open = i;
       stack.push(through);
     } else if (ch === '}') {
@@ -66,33 +71,50 @@ export function outlineC(text: string): Definition[] {
   return out;
 }
 
-/** How far back a definition's head is looked for: keeps each lookup linear in the file size. */
+// Bounds the backward search for a definition's head, keeping it linear.
 const HEAD_MAX = 2000;
 
-function definition(text: string, masked: string, brace: number, end: number): Definition | null {
+function definition(
+  text: string,
+  masked: string,
+  brace: number,
+  end: number,
+): Definition | null {
   const from = Math.max(0, brace - HEAD_MAX);
   const head = masked.slice(from, brace);
   const lineOf = (at: number) => masked.slice(0, from + at).split('\n').length;
   // An initialized array or struct: `... NAME[] = {`.
   const table = /([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*=\s*$/.exec(head);
   if (table) {
-    return { kind: 'table', name: table[1], sig: table[1], line: lineOf(table.index), start: declStart(masked, from + table.index), end };
+    return {
+      kind: 'table',
+      name: table[1],
+      sig: table[1],
+      line: lineOf(table.index),
+      start: declStart(masked, from + table.index),
+      end,
+    };
   }
   const close = /\)\s*(?:const\s*)?(?:noexcept\s*)?(?:override\s*)?(?:final\s*)?(?::[^;{}]*)?$/.exec(head);
   if (!close) return null;
-  let depth = 0, at = close.index;
+  let depth = 0;
+  let at = close.index;
   for (; at >= 0; at--) {
     if (head[at] === ')') depth++;
     else if (head[at] === '(' && --depth === 0) break;
   }
   if (at < 0) return null;
-  const name = /((?:[A-Za-z_]\w*::)*~?[A-Za-z_]\w*|operator\s*\S+)\s*$/.exec(head.slice(0, at));
+  const name = /((?:[A-Za-z_]\w*::)*~?[A-Za-z_]\w*|operator\s*\S+)\s*$/
+    .exec(head.slice(0, at));
   if (!name || CONTROL.has(name[1])) return null;
   const params = collapse(text.slice(from + at + 1, from + close.index));
+  const shown = params.length > PARAMS_MAX
+    ? `${params.slice(0, PARAMS_MAX)}…`
+    : params;
   return {
     kind: 'fn',
     name: name[1],
-    sig: `${name[1]}(${params.length > PARAMS_MAX ? `${params.slice(0, PARAMS_MAX)}…` : params})`,
+    sig: `${name[1]}(${shown})`,
     line: lineOf(name.index),
     start: declStart(masked, from + name.index),
     end,
@@ -123,8 +145,13 @@ export function compactCode(text: string): string {
     .join('\n');
 }
 
-/** How likely a teacher asks about this definition. */
-export function definitionScore(def: Definition, masked: string, path: string, functions: ReadonlySet<string>): number {
+/** How likely a teacher is to ask about this definition. */
+export function definitionScore(
+  def: Definition,
+  masked: string,
+  path: string,
+  functions: ReadonlySet<string>,
+): number {
   const body = masked.slice(def.start, def.end);
   if (def.kind === 'table') {
     const refs = new Set([...body.matchAll(/[A-Za-z_]\w*/g)].map(m => m[0]).filter(n => functions.has(n)));
@@ -144,26 +171,38 @@ export function definitionScore(def: Definition, masked: string, path: string, f
 const lineCount = (text: string) => text.split('\n').length;
 
 /**
- * The map and the chosen bodies. `avoid` holds `path:function` pairs already asked about: they are
- * never picked again, so "new questions" look at other code.
+ * The map and the chosen bodies. `avoid` holds `path:function` pairs already
+ * asked about: they are never picked again, so new questions look at other
+ * code.
  */
 export function buildDigest(
   files: ReadonlyArray<{ path: string; text: string }>,
   opts: { mapMax?: number; bodiesMax?: number; avoid?: readonly string[] } = {},
 ): Digest {
-  const mapMax = opts.mapMax ?? MAP_MAX, bodiesMax = opts.bodiesMax ?? BODIES_MAX;
+  const mapMax = opts.mapMax ?? MAP_MAX;
+  const bodiesMax = opts.bodiesMax ?? BODIES_MAX;
   const avoid = new Set(opts.avoid ?? []);
   const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path));
   const parsed = sorted.map(f => {
     const c = C_FILE.test(f.path);
-    return { ...f, masked: c ? maskC(f.text) : '', defs: c ? outlineC(f.text) : [] };
+    return {
+      ...f,
+      masked: c ? maskC(f.text) : '',
+      defs: c ? outlineC(f.text) : [],
+    };
   });
-  const functions = new Set(parsed.flatMap(f => f.defs.filter(d => d.kind === 'fn').map(d => d.name)));
-  const outline = parsed.flatMap(f => f.defs.map(d => ({ path: f.path, name: d.name, line: d.line })));
+  const functions = new Set(parsed.flatMap(
+    f => f.defs.filter(d => d.kind === 'fn').map(d => d.name),
+  ));
+  const outline = parsed.flatMap(
+    f => f.defs.map(d => ({ path: f.path, name: d.name, line: d.line })),
+  );
 
-  // Map: full signatures, then side folders collapsed, then names only, then cut.
+  // Full signatures first, then side folders collapsed, then names only.
   const entry = (f: typeof parsed[number], names: boolean) => {
-    const fns = f.defs.map(d => (d.kind === 'table' ? `[${d.name}]` : names ? d.name : d.sig));
+    const fns = f.defs.map(
+      d => (d.kind === 'table' ? `[${d.name}]` : names ? d.name : d.sig),
+    );
     return `${f.path} (${lineCount(f.text)}l)${fns.length ? `: ${fns.join(' ')}` : ''}`;
   };
   const render = (collapseSide: boolean, names: boolean) => {
@@ -192,14 +231,19 @@ export function buildDigest(
     map = `${map.slice(0, cut > 0 ? cut : mapMax)}\n…`;
   }
 
-  // Bodies: best first, one per file on the first pass so questions spread over the project.
+  // Best first, one per file on the first pass so questions spread out.
   const ranked = parsed.flatMap(f => f.defs
     .filter(d => !avoid.has(`${f.path}:${d.name}`))
-    .map(d => ({ f, d, score: definitionScore(d, f.masked, f.path, functions) })))
+    .map(d => ({
+      f,
+      d,
+      score: definitionScore(d, f.masked, f.path, functions),
+    })))
     .filter(x => x.score > 0)
     .sort((a, b) => b.score - a.score);
   const bodies: Digest['bodies'] = [];
-  const taken = new Set<typeof ranked[number]>(), files2 = new Set<string>();
+  const taken = new Set<typeof ranked[number]>();
+  const seenFiles = new Set<string>();
   let used = 0;
   const take = (x: typeof ranked[number]) => {
     let code = compactCode(x.f.text.slice(x.d.start, x.d.end));
@@ -207,10 +251,10 @@ export function buildDigest(
     if (used + code.length > bodiesMax) return;
     used += code.length;
     taken.add(x);
-    files2.add(x.f.path);
+    seenFiles.add(x.f.path);
     bodies.push({ path: x.f.path, fn: x.d.name, line: x.d.line, code });
   };
-  for (const x of ranked) if (!files2.has(x.f.path)) take(x);
+  for (const x of ranked) if (!seenFiles.has(x.f.path)) take(x);
   for (const x of ranked) if (!taken.has(x)) take(x);
   return { map, bodies, outline };
 }

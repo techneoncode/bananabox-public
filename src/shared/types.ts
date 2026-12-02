@@ -129,7 +129,10 @@ export interface TestCase {
 
 export interface TestTask {
   name: string;
-  /** Title of the achievement the category unlocks ("One-column boards (generator)"): the only description of a category the grader does not detail. */
+  /**
+   * Title of the achievement the category unlocks, the only description of a
+   * category the grader does not detail.
+   */
   achievement?: string;
   /** Per-test results in grader order; absent when the API only gave counts. */
   tests?: TestCase[];
@@ -195,9 +198,9 @@ export interface AuthVM {
   /**
    * Set while a Microsoft sign-in is in progress. `browser`: the user signs in
    * inside the window Bananabox opened (nothing to copy). `paste` (default):
-   * the user must paste the address of the page they landed on.
+   * the user must paste the address of the page they landed on. `reason` says
+   * why the automatic window could not be used, for the copy-paste fallback.
    */
-  /** `reason`: why the automatic window could not be used, shown on the copy-paste fallback. */
   pending: { url: string; mode?: 'browser' | 'paste'; reason?: string } | null;
 }
 
@@ -234,7 +237,14 @@ export type SubjectState =
 export interface ActivityVM {
   id: number;
   name: string;
-  kind: 'kickoff' | 'bootstrap' | 'midterm' | 'followup' | 'defense' | 'susie' | 'activity';
+  kind:
+    | 'kickoff'
+    | 'bootstrap'
+    | 'midterm'
+    | 'followup'
+    | 'defense'
+    | 'susie'
+    | 'activity';
   startDate: string;
   endDate: string;
   mandatory: boolean;
@@ -414,9 +424,7 @@ export interface ValgrindCheck {
   at: number;
   bytes: number;
   lost: string;
-  /**
-   * Memcheck errors found (absent on checks recorded before errors were read).
-   */
+  /** Memcheck errors found (absent on checks recorded before they were read). */
   errors?: number;
   run?: ValgrindVM;
 }
@@ -529,6 +537,6 @@ export interface DefensePrep {
   grades: Record<number, DefenseGrade>;
   model: string;
   createdAt: number;
-  /** Language of the questions, the keys and the corrections (missing: the extension's, before it could be chosen). */
+  /** Language of the questions, keys and corrections. Missing: the extension's, before one could be chosen. */
   lang?: 'en' | 'fr';
 }

@@ -36,7 +36,7 @@ export async function executeLocal(
   const cwd = recipe.cwd && recipe.cwd !== '.'
     ? await safeProjectPath(root, recipe.cwd)
     : resolve(root);
-  return new Promise((resolve) => {
+  return new Promise((done) => {
     const started = Date.now();
     const child = spawn(recipe.command[0], recipe.command.slice(1), {
       cwd,
@@ -98,7 +98,7 @@ export async function executeLocal(
       clearTimeout(timer);
       if (killTimer) clearTimeout(killTimer);
       signal?.removeEventListener('abort', cancel);
-      resolve({
+      done({
         stdout,
         stderr,
         code,

@@ -153,25 +153,39 @@ const SOURCES = new Set(['manual', 'trace', 'copilot', 'repository']);
 const MAX_TEXT = 64 * 1024;
 const shortText = (v: unknown, max = MAX_TEXT) => typeof v === 'string' && v.length <= max;
 
-/** Validates one grader test step: same command rules as a recipe, but the command may be unknown (`null`). */
+/** Same command rules as a recipe, except the command may be unknown (`null`). */
 export function testStep(raw: unknown, label: string): TestStep {
   if (!object(raw)) throw new Error(`${label}: invalid test step.`);
   const known = raw.command !== null && raw.command !== undefined;
   const c = known ? command(raw, label) : null;
   const cwd = checkCwd(raw.cwd, label);
   const timeout = checkTimeout(raw.timeoutSeconds, label);
-  if (raw.stdin !== undefined && !shortText(raw.stdin)) throw new Error(`${label}: stdin must be a string.`);
+  if (raw.stdin !== undefined && !shortText(raw.stdin)) {
+    throw new Error(`${label}: stdin must be a string.`);
+  }
   if (raw.expectedStdout !== undefined && !shortText(raw.expectedStdout)) {
     throw new Error(`${label}: expectedStdout must be a string.`);
   }
-  if (raw.expectedExitCode !== undefined
-    && (typeof raw.expectedExitCode !== 'number' || !Number.isSafeInteger(raw.expectedExitCode))) {
+  if (
+    raw.expectedExitCode !== undefined
+    && (typeof raw.expectedExitCode !== 'number'
+      || !Number.isSafeInteger(raw.expectedExitCode))
+  ) {
     throw new Error(`${label}: expectedExitCode must be an integer.`);
   }
-  if (!SOURCES.has(raw.source as string)) throw new Error(`${label}: source must be manual, trace, copilot or repository.`);
-  if (raw.needsEnv !== undefined && !shortText(raw.needsEnv, 200)) throw new Error(`${label}: needsEnv must be a short string.`);
-  if (raw.why !== undefined && !shortText(raw.why, 200)) throw new Error(`${label}: why must be a short string.`);
-  const step: TestStep = { command: c ? c.command : null, source: raw.source as TestStep['source'] };
+  if (!SOURCES.has(raw.source as string)) {
+    throw new Error(`${label}: source must be manual, trace, copilot or repository.`);
+  }
+  if (raw.needsEnv !== undefined && !shortText(raw.needsEnv, 200)) {
+    throw new Error(`${label}: needsEnv must be a short string.`);
+  }
+  if (raw.why !== undefined && !shortText(raw.why, 200)) {
+    throw new Error(`${label}: why must be a short string.`);
+  }
+  const step: TestStep = {
+    command: c ? c.command : null,
+    source: raw.source as TestStep['source'],
+  };
   if (cwd !== undefined) step.cwd = cwd;
   if (timeout !== undefined) step.timeoutSeconds = timeout;
   for (const key of ['stdin', 'expectedStdout', 'needsEnv', 'why'] as const) {
@@ -184,7 +198,9 @@ export function testStep(raw: unknown, label: string): TestStep {
     } catch (e) {
       throw new Error(`${label}: ${(e as Error).message}`);
     }
-    if (c && !/^\.\/[\w.-]+$/.test(c.command[0])) throw new Error(`${label}: with a setup, the command must start with ./<binary>.`);
+    if (c && !/^\.\/[\w.-]+$/.test(c.command[0])) {
+      throw new Error(`${label}: with a setup, the command must start with ./<binary>.`);
+    }
   }
   return step;
 }

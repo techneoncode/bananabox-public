@@ -22,10 +22,15 @@ import { commandText, draftKey, rowsFromSetup } from './views/reproduce';
 import { notice } from './ui';
 import { applyPalette } from './palette';
 import { renderApp } from './app/shell';
-import { setClockLang } from './motion';
-import { enterRoute, entrySince, reducedMotion, liveCountdown, markFresh, resetMotion, tickClocks } from './motion';
+import {
+  setClockLang, enterRoute, entrySince, reducedMotion, liveCountdown, markFresh, resetMotion, tickClocks,
+} from './motion';
 
-declare function acquireVsCodeApi(): { postMessage(msg: unknown): void; getState(): unknown; setState(state: unknown): void };
+declare function acquireVsCodeApi(): {
+  postMessage(msg: unknown): void;
+  getState(): unknown;
+  setState(state: unknown): void;
+};
 const vscode = acquireVsCodeApi();
 
 const app = document.getElementById('app')!;
@@ -34,10 +39,16 @@ const fixedProjectId = document.body.dataset.projectId ? Number(document.body.da
 const isHome = document.body.dataset.home === '1';
 const isCalendar = document.body.dataset.calendar === '1';
 
-const ui: UiState = { search: '', filter: 'all', showList: false, tab: null, selectedResult: {}, openTasks: new Set(), traceQuery: '', showFullTrace: false, comparisons: {} };
+const ui: UiState = {
+  search: '', filter: 'all', showList: false, tab: null, selectedResult: {},
+  openTasks: new Set(), traceQuery: '', showFullTrace: false, comparisons: {},
+};
 
 const emptyState: StateSnapshot = {
-  auth: { status: 'signedOut', login: null, firstname: null, lastname: null, promotion: null, cursus: null, campus: null, expiresAt: null, busy: false, error: null, pending: null },
+  auth: {
+    status: 'signedOut', login: null, firstname: null, lastname: null, promotion: null, cursus: null,
+    campus: null, expiresAt: null, busy: false, error: null, pending: null,
+  },
   termsAccepted: false,
   projects: null,
   loading: true,
@@ -87,24 +98,36 @@ const ctx: Ctx = {
   },
 };
 
-// ───────────────────────── rendering ─────────────────────────
-
 let frame = 0;
 /** A render asked while the pointer is down waits for the click to land: replacing the pressed button eats it. */
-let pressed = false, held = false, holdTimer = 0;
+let pressed = false;
+let held = false;
+let holdTimer = 0;
+
 function release(): void {
   if (!pressed) return;
   pressed = false;
   clearTimeout(holdTimer);
-  if (held) { held = false; setTimeout(schedule, 0); }
+  if (held) {
+    held = false;
+    setTimeout(schedule, 0);
+  }
 }
-window.addEventListener('pointerdown', () => { pressed = true; clearTimeout(holdTimer); holdTimer = window.setTimeout(release, 1500); }, true);
+
+window.addEventListener('pointerdown', () => {
+  pressed = true;
+  clearTimeout(holdTimer);
+  holdTimer = window.setTimeout(release, 1500);
+}, true);
 window.addEventListener('pointerup', release, true);
 window.addEventListener('pointercancel', release, true);
 window.addEventListener('blur', release);
 
 function schedule(): void {
-  if (pressed) { held = true; return; }
+  if (pressed) {
+    held = true;
+    return;
+  }
   if (!frame) {
     frame = requestAnimationFrame(() => {
       frame = 0;
@@ -113,17 +136,28 @@ function schedule(): void {
   }
 }
 
-const requested = new Set<number>(), peeked = new Set<number>();
+const requested = new Set<number>();
+const peeked = new Set<number>();
 let focused: number | null | undefined;
 let lastRoute = '';
 let pendingTab: UiState['tab'] = null;
-const savedUi = vscode.getState() as { sections?: Record<string, boolean>; nav?: { project: number | null; tab: UiState['tab']; list: boolean; app?: UiState['appTab'] }; scopes?: Record<string, unknown> } | null;
+const savedUi = vscode.getState() as {
+  sections?: Record<string, boolean>;
+  nav?: { project: number | null; tab: UiState['tab']; list: boolean; app?: UiState['appTab'] };
+  scopes?: Record<string, unknown>;
+} | null;
+
 // Reproduce tab: "This task" or "All tasks" per project, kept across restarts so Run locally runs what it ran before.
 for (const [id, scope] of Object.entries(savedUi?.scopes ?? {})) {
-  if (Number.isSafeInteger(Number(id)) && (scope === 'task' || scope === 'all')) (ui.reproduce ??= {})[Number(id)] = { scope };
+  if (Number.isSafeInteger(Number(id)) && (scope === 'task' || scope === 'all')) {
+    (ui.reproduce ??= {})[Number(id)] = { scope };
+  }
 }
-const reproScopes = () => Object.fromEntries(Object.entries(ui.reproduce ?? {}).flatMap(([id, s]) => (s.scope ? [[id, s.scope]] : [])));
+const reproScopes = () => Object.fromEntries(
+  Object.entries(ui.reproduce ?? {}).flatMap(([id, s]) => (s.scope ? [[id, s.scope]] : [])),
+);
 let savedScopes = JSON.stringify(reproScopes());
+
 if (surface === 'sidebar' && !isCalendar && savedUi?.nav) {
   ui.sidebarProject = typeof savedUi.nav.project === 'number' ? savedUi.nav.project : null;
   ui.showList = savedUi.nav.list === true;
@@ -131,9 +165,12 @@ if (surface === 'sidebar' && !isCalendar && savedUi?.nav) {
   // Saved state may come from another version: keep only a tab this one has.
   pendingTab = TABS.includes(savedUi.nav.tab as Tab) ? savedUi.nav.tab : null;
 }
+
 /** The sidebar app's tab bar and sheet, drawn by the last route and pinned around the scroller. */
 let appChrome: HTMLElement[] = [];
-const detailsChoice = new Map<string, boolean>(Object.entries(savedUi?.sections ?? {}).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'));
+const detailsChoice = new Map<string, boolean>(
+  Object.entries(savedUi?.sections ?? {}).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+);
 
 function route(): { key: string; node: HTMLElement } {
   const { t, state } = ctx;
@@ -157,7 +194,14 @@ function route(): { key: string; node: HTMLElement } {
     return { key: view.key, node: view.node };
   }
   if (isHome) {
-    return { key: 'home', node: renderHome(ctx, (id) => { if (!requested.has(id)) { requested.add(id); ctx.post({ type: 'loadProject', projectId: id }); } }) };
+    return {
+      key: 'home',
+      node: renderHome(ctx, (id) => {
+        if (requested.has(id)) return;
+        requested.add(id);
+        ctx.post({ type: 'loadProject', projectId: id });
+      }),
+    };
   }
   const projectId = fixedProjectId ?? (!ui.showList ? ui.sidebarProject ?? state.currentProjectId : null);
   if (projectId === null) {
@@ -171,29 +215,40 @@ function route(): { key: string; node: HTMLElement } {
       return route();
     }
     if (!state.projects) {
-      return { key: `p${projectId}`, node: h('div.skeletons', h('div.card.skeleton', h('div.sk.w60'), h('div.sk.w80'))) };
+      return {
+        key: `p${projectId}`,
+        node: h('div.skeletons', h('div.card.skeleton', h('div.sk.w60'), h('div.sk.w80'))),
+      };
     }
     return {
       key: `p${projectId}`,
-      node: h('div.empty', icon('question'), h('p', t('detail.notFound')), surface === 'sidebar' ? h('button.btn', { onclick: () => ((ui.showList = true), ctx.rerender()) }, t('action.back')) : null),
+      node: h('div.empty',
+        icon('question'),
+        h('p', t('detail.notFound')),
+        surface === 'sidebar'
+          ? h('button.btn', { onclick: () => ((ui.showList = true), ctx.rerender()) }, t('action.back'))
+          : null),
     };
   }
   ctx.loadProject!(project.id);
   return { key: `p${project.id}`, node: renderProject(ctx, project) };
 }
 
-let lastView = '', renderGen = 0;
+let lastView = '';
+let renderGen = 0;
 
 function render(): void {
   const gen = ++renderGen;
-  if (ctx.state.projects) ctx.state.projects = sortProjects(ctx.state.projects.map((p) => ({ ...p, status: classify(p.startDate, p.endDate) })));
+  if (ctx.state.projects) {
+    ctx.state.projects = sortProjects(ctx.state.projects.map((p) => ({ ...p, status: classify(p.startDate, p.endDate) })));
+  }
   const scroller = app.querySelector<HTMLElement>('.scroll');
   const scrollTop = scroller?.scrollTop ?? 0;
   const active = document.activeElement as HTMLInputElement | null;
   const keep = active?.dataset?.keep;
   const selection = keep ? [active!.selectionStart, active!.selectionEnd] : null;
   const keptScroll = new Map<string, number>();
-  app.querySelectorAll<HTMLElement>('[data-keep-scroll]').forEach(el => keptScroll.set(el.dataset.keepScroll!, el.scrollLeft));
+  app.querySelectorAll<HTMLElement>('[data-keep-scroll]').forEach((el) => keptScroll.set(el.dataset.keepScroll!, el.scrollLeft));
 
   const shownProject = fixedProjectId ?? (surface === 'sidebar' ? ui.sidebarProject ?? ui.sheetProject ?? null : null);
   // Tell the host which project the sidebar shows in detail: only that one gets its delivery state polled.
@@ -201,14 +256,18 @@ function render(): void {
     focused = shownProject;
     ctx.post({ type: 'focusProject', projectId: shownProject });
   }
-  const nextKey = ctx.state.auth.status !== 'signedIn' || !ctx.state.termsAccepted ? 'login' : isHome ? 'home' : isCalendar ? 'calendar' : String(shownProject);
-  const changedRoute = nextKey !== lastRoute;
-  if (changedRoute) {
+  const nextKey = ctx.state.auth.status !== 'signedIn' || !ctx.state.termsAccepted
+    ? 'login'
+    : isHome ? 'home' : isCalendar ? 'calendar' : String(shownProject);
+  if (nextKey !== lastRoute) {
     ui.tab = null;
     ui.traceQuery = '';
     lastRoute = nextKey;
   }
-  if (pendingTab) { ui.tab = pendingTab; pendingTab = null; }
+  if (pendingTab) {
+    ui.tab = pendingTab;
+    pendingTab = null;
+  }
   appChrome = [];
   const { key, node } = route();
 
@@ -223,7 +282,9 @@ function render(): void {
   const since = reducedMotion() || !animated ? null : entrySince();
 
   // Every surface enters the same way: anchored to when the view opened, so a re-render continues the entrance.
-  const shell = h('div.shell', { class: `surface-${surface}${isHome ? ' surface-home' : ''}${since !== null ? ' sb-enter' : ''}` });
+  const shell = h('div.shell', {
+    class: `surface-${surface}${isHome ? ' surface-home' : ''}${since !== null ? ' sb-enter' : ''}`,
+  });
   if (since !== null) shell.style.setProperty('--since', `${since}ms`);
   // Loops (shimmer, network sweep) are anchored to the clock so a re-render continues them instead of restarting.
   shell.style.setProperty('--phase', `${-(Date.now() % 1600)}ms`);
@@ -231,8 +292,9 @@ function render(): void {
   if (surface === 'panel' && ctx.state.auth.status === 'signedIn' && ctx.state.availability?.myApiActive !== false) {
     shell.append(toolbar());
   }
-  const paused = ctx.state.auth.status === 'signedIn' && net?.pausedUntil ? notice('warn', 'shield',
-    h('span', ctx.t('net.paused'), ' ', h('b', liveCountdown(new Date(net.pausedUntil).toISOString())))) : null;
+  const paused = ctx.state.auth.status === 'signedIn' && net?.pausedUntil
+    ? notice('warn', 'shield', h('span', ctx.t('net.paused'), ' ', h('b', liveCountdown(new Date(net.pausedUntil).toISOString()))))
+    : null;
   const content = h('div.scroll', h('div.content', paused, renderLensRestriction(ctx), node));
   shell.append(content, ...appChrome);
 
@@ -242,18 +304,20 @@ function render(): void {
     // a scroll in progress (wheel easing, trackpad inertia, a dragged scrollbar) and snap back to where it was
     // when this render started; re-renders are frequent while data arrives during entrances.
     const oldShell = app.firstElementChild as HTMLElement | null;
-    const kept = !changedView && oldShell?.classList.contains('shell') ? oldShell.querySelector<HTMLElement>(':scope > .scroll') : null;
+    const kept = !changedView && oldShell?.classList.contains('shell')
+      ? oldShell.querySelector<HTMLElement>(':scope > .scroll')
+      : null;
     let scroller: HTMLElement = content;
     if (oldShell && kept) {
       oldShell.className = shell.className;
       oldShell.style.cssText = shell.style.cssText;
       // Nothing visible changed (a network tick, a peek that changed no number): keep the very same nodes, so a
       // button pressed now still gets its click and hover does not flicker.
-      const oldChrome = Array.from(oldShell.children).filter(child => child !== kept);
-      const newChrome = Array.from(shell.children).filter(child => child !== content);
-      if (oldChrome.map(c => c.outerHTML).join('') !== newChrome.map(c => c.outerHTML).join('')) {
-        oldChrome.forEach(child => child.remove());
-        newChrome.forEach(child => oldShell.insertBefore(child, kept));
+      const oldChrome = Array.from(oldShell.children).filter((child) => child !== kept);
+      const newChrome = Array.from(shell.children).filter((child) => child !== content);
+      if (oldChrome.map((c) => c.outerHTML).join('') !== newChrome.map((c) => c.outerHTML).join('')) {
+        oldChrome.forEach((child) => child.remove());
+        newChrome.forEach((child) => oldShell.insertBefore(child, kept));
       }
       if (kept.innerHTML !== content.innerHTML) kept.replaceChildren(...Array.from(content.childNodes));
       scroller = kept;
@@ -262,7 +326,10 @@ function render(): void {
       app.append(shell);
       content.scrollTop = changedView ? 0 : scrollTop;
     }
-    app.querySelectorAll<HTMLElement>('[data-keep-scroll]').forEach(el => { const left = keptScroll.get(el.dataset.keepScroll!); if (left) el.scrollLeft = left; });
+    app.querySelectorAll<HTMLElement>('[data-keep-scroll]').forEach((el) => {
+      const left = keptScroll.get(el.dataset.keepScroll!);
+      if (left) el.scrollLeft = left;
+    });
     const nav = app.querySelector<HTMLElement>('.sb-nav');
     const stick = nav ? () => nav.classList.toggle('stuck', scroller.scrollTop > 36) : null;
     stick?.();
@@ -303,13 +370,19 @@ function persist(): void {
   vscode.setState({
     sections: Object.fromEntries([...detailsChoice].slice(-500)),
     scopes: reproScopes(),
-    nav: surface === 'sidebar' && !isCalendar ? { project: ui.sidebarProject ?? null, tab: ui.tab, list: ui.showList, app: ui.appTab } : undefined,
+    nav: surface === 'sidebar' && !isCalendar
+      ? { project: ui.sidebarProject ?? null, tab: ui.tab, list: ui.showList, app: ui.appTab }
+      : undefined,
   });
 }
 
 /** One step back in the sidebar: the sheet closes, a pushed page to its project, a project to its tab. */
 function goBack(): boolean {
-  if (surface === 'sidebar' && ui.sheetProject != null) { ui.sheetProject = null; schedule(); return true; }
+  if (surface === 'sidebar' && ui.sheetProject != null) {
+    ui.sheetProject = null;
+    schedule();
+    return true;
+  }
   if (ui.page && ctx.state.auth.status === 'signedIn') {
     ui.page = null;
     ui.paletteDraft = undefined;
@@ -318,7 +391,11 @@ function goBack(): boolean {
     return true;
   }
   if (surface !== 'sidebar' || ctx.state.auth.status !== 'signedIn') return false;
-  if (ui.tab) { ui.tab = null; schedule(); return true; }
+  if (ui.tab) {
+    ui.tab = null;
+    schedule();
+    return true;
+  }
   if (fixedProjectId === null && ui.sidebarProject != null) {
     ui.sidebarProject = null;
     schedule();
@@ -331,21 +408,18 @@ window.addEventListener('keydown', (e) => {
   if (e.defaultPrevented) return;
   const target = e.target as HTMLElement | null;
   const typing = !!target?.closest?.('input, textarea, select, [contenteditable="true"]');
-  const back = (e.altKey && e.key === 'ArrowLeft' && !typing) || (e.key === 'Escape' && (!target || target === document.body));
+  const back = (e.altKey && e.key === 'ArrowLeft' && !typing)
+    || (e.key === 'Escape' && (!target || target === document.body));
   if (back && !document.querySelector('.menu:not([hidden])') && goBack()) e.preventDefault();
 }, true);
 
-app.addEventListener(
-  'toggle',
-  (e) => {
-    const d = e.target as HTMLDetailsElement;
-    if (d.tagName === 'DETAILS' && d.dataset.k) {
-      detailsChoice.set(d.dataset.k, d.open);
-      persist();
-    }
-  },
-  true,
-);
+app.addEventListener('toggle', (e) => {
+  const d = e.target as HTMLDetailsElement;
+  if (d.tagName === 'DETAILS' && d.dataset.k) {
+    detailsChoice.set(d.dataset.k, d.open);
+    persist();
+  }
+}, true);
 
 function toolbar(): HTMLElement {
   const { t, state, lang } = ctx;
@@ -355,24 +429,27 @@ function toolbar(): HTMLElement {
     h('span.brand', logo ? h('img', { src: logo, alt: '', width: 16, height: 16 }) : icon('beaker'), 'Bananabox'),
     state.auth.login && h('span.who', state.auth.login),
     h('span.spacer'),
-    state.lastUpdated && h('span', { title: new Date(state.lastUpdated).toLocaleString(lang) }, t('toolbar.updated', { when: relative(new Date(state.lastUpdated).toISOString(), lang) })),
-    h('button.icon-btn', { title: t('action.refresh'), 'aria-label': t('action.refresh'), onclick: () => ctx.post({ type: 'refresh' }), disabled: state.loading }, icon(state.loading ? 'loading' : 'refresh', state.loading ? 'spin' : '')),
+    state.lastUpdated && h('span', { title: new Date(state.lastUpdated).toLocaleString(lang) },
+      t('toolbar.updated', { when: relative(new Date(state.lastUpdated).toISOString(), lang) })),
+    h('button.icon-btn', {
+      title: t('action.refresh'),
+      'aria-label': t('action.refresh'),
+      onclick: () => ctx.post({ type: 'refresh' }),
+      disabled: state.loading,
+    }, icon(state.loading ? 'loading' : 'refresh', state.loading ? 'spin' : '')),
   );
 }
-
-// ───────────────────────── toasts ─────────────────────────
 
 const toasts = h('div.toasts', { 'aria-live': 'polite' });
 document.body.append(toasts);
 
 function showToast(level: 'info' | 'warn' | 'error', text: string): void {
-  const el = h('div.toast', { class: level, role: level === 'error' ? 'alert' : 'status' }, icon(level === 'error' ? 'error' : level === 'warn' ? 'warning' : 'info'), text);
+  const el = h('div.toast', { class: level, role: level === 'error' ? 'alert' : 'status' },
+    icon(level === 'error' ? 'error' : level === 'warn' ? 'warning' : 'info'), text);
   toasts.append(el);
   setTimeout(() => el.classList.add('out'), 3200);
   setTimeout(() => el.remove(), 3600);
 }
-
-// ───────────────────────── host messages ─────────────────────────
 
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   const m = event.data;
@@ -392,7 +469,9 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ctx.t = createT(m.state.lang);
         setClockLang(m.state.lang);
       }
-      if (ctx.state.auth.status === 'signedIn' && (m.state.auth.status !== 'signedIn' || m.state.auth.login !== ctx.state.auth.login || m.state.availability?.myApiActive === false)) {
+      const signedOut = m.state.auth.status !== 'signedIn';
+      const otherAccount = m.state.auth.login !== ctx.state.auth.login;
+      if (ctx.state.auth.status === 'signedIn' && (signedOut || otherAccount || m.state.availability?.myApiActive === false)) {
         requested.clear();
         peeked.clear();
         resetStrips();
@@ -446,7 +525,14 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
         ctx.post({ type: 'loadResult', projectId: m.projectId, resultId: selected });
       }
       // A freshly finished run becomes the selection automatically.
-      if (latest && ui.selectedResult[m.projectId] !== undefined && ui.selectedResult[m.projectId] !== latest.id && !m.grader.running && lastSeenLatest.get(m.projectId) !== latest.id && lastSeenLatest.has(m.projectId)) {
+      if (
+        latest
+        && ui.selectedResult[m.projectId] !== undefined
+        && ui.selectedResult[m.projectId] !== latest.id
+        && !m.grader.running
+        && lastSeenLatest.get(m.projectId) !== latest.id
+        && lastSeenLatest.has(m.projectId)
+      ) {
         ui.selectedResult[m.projectId] = latest.id;
         if (!ctx.results.has(latest.id)) {
           ctx.results.set(latest.id, { loading: true, detail: null, error: null });
@@ -481,7 +567,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       schedule();
       break;
     case 'avatars':
-      for (const [login, src] of Object.entries(m.avatars ?? {})) if (typeof src === 'string' ? src.startsWith('data:image/') : src === null) ctx.avatars?.set(login, src);
+      for (const [login, src] of Object.entries(m.avatars ?? {})) {
+        const usable = typeof src === 'string' ? src.startsWith('data:image/') : src === null;
+        if (usable) ctx.avatars?.set(login, src);
+      }
       schedule();
       break;
     case 'subject':
@@ -505,22 +594,31 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       else ctx.activityErrors.delete(m.projectId);
       schedule();
       break;
-    case 'valgrind':
+    case 'valgrind': {
       if (ctx.state.auth.status !== 'signedIn') break;
-      {
-        const map = ctx.valgrind ??= new Map(), before = map.get(m.projectId);
-        // A check that just finished lands its bar on the skyline.
-        const landedAt = before?.run?.status === 'running' && m.run?.status === 'done' ? Date.now() : before?.landedAt;
-        // A check that lands is the one to read.
-        if (landedAt !== before?.landedAt && ui.valgrindSelected) delete ui.valgrindSelected[m.projectId];
-        // A run in flight posts its history without the reports: keep the ones already here.
-        const reports = new Map<number, ValgrindVM | undefined>(((before?.history ?? []) as ValgrindCheck[]).filter(c => c.run).map(c => [c.at, c.run]));
-        const history = m.history.map(c => c.run || !reports.has(c.at) ? c : { ...c, run: reports.get(c.at) });
-        map.set(m.projectId, { command: m.command, run: m.run, history, landedAt,
-          debug: m.debug !== undefined ? m.debug : before?.debug, building: m.building ?? before?.building });
-      }
+      const map = ctx.valgrind ??= new Map();
+      const before = map.get(m.projectId);
+      // A check that just finished lands its bar on the skyline.
+      const landed = before?.run?.status === 'running' && m.run?.status === 'done';
+      const landedAt = landed ? Date.now() : before?.landedAt;
+      // A check that lands is the one to read.
+      if (landedAt !== before?.landedAt && ui.valgrindSelected) delete ui.valgrindSelected[m.projectId];
+      // A run in flight posts its history without the reports: keep the ones already here.
+      const reports = new Map<number, ValgrindVM | undefined>(
+        ((before?.history ?? []) as ValgrindCheck[]).filter((c) => c.run).map((c) => [c.at, c.run]),
+      );
+      const history = m.history.map((c) => (c.run || !reports.has(c.at) ? c : { ...c, run: reports.get(c.at) }));
+      map.set(m.projectId, {
+        command: m.command,
+        run: m.run,
+        history,
+        landedAt,
+        debug: m.debug !== undefined ? m.debug : before?.debug,
+        building: m.building ?? before?.building,
+      });
       schedule();
       break;
+    }
     case 'styleScan':
       if (ctx.state.auth.status !== 'signedIn') break;
       if (m.scan) ctx.styleScans.set(m.projectId, m.scan);
@@ -537,7 +635,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       schedule();
       break;
     case 'calendar':
-      if (ctx.calendar && !m.calendar.loading && ctx.calendar.loading) { ctx.calendarSlots.clear(); ctx.calendarPeople.clear(); }
+      if (ctx.calendar && !m.calendar.loading && ctx.calendar.loading) {
+        ctx.calendarSlots.clear();
+        ctx.calendarPeople.clear();
+      }
       ctx.calendar = m.calendar;
       ctx.calendarRequested = undefined;
       schedule();
@@ -568,7 +669,14 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       break;
     case 'recipeSuggestion':
       if (ctx.state.auth.status !== 'signedIn') break;
-      ctx.suggestions?.set(m.projectId, { ...ctx.suggestions.get(m.projectId), resultId: m.resultId, loading: false, suggestion: m.suggestion, error: m.error, nothingLeft: m.nothingLeft === true });
+      ctx.suggestions?.set(m.projectId, {
+        ...ctx.suggestions.get(m.projectId),
+        resultId: m.resultId,
+        loading: false,
+        suggestion: m.suggestion,
+        error: m.error,
+        nothingLeft: m.nothingLeft === true,
+      });
       if (m.suggestion) {
         const drafts = ui.stepDrafts ??= {};
         for (const { task, test, step } of m.suggestion.steps) {
@@ -593,8 +701,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
       const was = all.get(m.projectId);
       // Typed text survives a reply unless it is saved now or the questions were replaced.
       const same = was?.prep?.createdAt === m.prep?.createdAt;
-      const drafts = same ? Object.fromEntries(Object.entries(was?.drafts ?? {})
-        .filter(([id, text]) => m.prep?.answers[Number(id)] !== text)) : {};
+      const drafts = same
+        ? Object.fromEntries(Object.entries(was?.drafts ?? {})
+          .filter(([id, text]) => m.prep?.answers[Number(id)] !== text))
+        : {};
       all.set(m.projectId, { ...was, loading: false, prep: m.prep, busy: m.busy, error: m.error, drafts });
       schedule();
       break;

@@ -1,6 +1,6 @@
 import { h, icon } from '../dom';
 import type { Ctx, Tab } from '../ctx';
-import type { GraderVM, ProjectVM, TestResultSummary } from '../../shared/types';
+import type { GraderVM, ProjectVM } from '../../shared/types';
 import { sparkArea, tokenBlocks } from '../charts';
 import { compactDuration, dateOnly, relative, timeOnly } from '../format';
 import { personTag } from '../avatars';
@@ -50,13 +50,26 @@ const go = (ctx: Ctx, tab: Tab) => () => { ctx.ui.tab = tab; ctx.rerender(); };
 function overflow(ctx: Ctx, p: ProjectVM): HTMLElement | null {
   const { t } = ctx;
   const isCurrent = p.id === ctx.state.currentProjectId;
-  const canClone = p.repoEnabled && p.registered && !isCurrent && !(ctx.state.localProjects ?? []).includes(p.id);
+  const canClone = p.repoEnabled && p.registered && !isCurrent
+    && !(ctx.state.localProjects ?? []).includes(p.id);
   const items: MenuItem[] = [
-    ...(canClone ? [{ label: t('action.cloneOpen'), icon: 'repo-clone', onSelect: () => ctx.post({ type: 'openFolder', projectId: p.id }), title: p.repoLink ?? t('action.cloneUnknown') }] : []),
-    ...(canClone ? [{ label: t('action.locateRepo'), icon: 'search', onSelect: () => ctx.post({ type: 'locateRepo', projectId: p.id }) }] : []),
+    ...(canClone ? [{
+      label: t('action.cloneOpen'), icon: 'repo-clone', title: p.repoLink ?? t('action.cloneUnknown'),
+      onSelect: () => ctx.post({ type: 'openFolder', projectId: p.id }),
+    }] : []),
+    ...(canClone ? [{
+      label: t('action.locateRepo'), icon: 'search',
+      onSelect: () => ctx.post({ type: 'locateRepo', projectId: p.id }),
+    }] : []),
     { label: t('action.intranet'), icon: 'globe', onSelect: () => ctx.post({ type: 'openExternal', url: p.intranetUrl }) },
-    ...(p.hermesUrl ? [{ label: t('action.hermes'), icon: 'link-external', onSelect: () => ctx.post({ type: 'openExternal', url: p.hermesUrl! }) }] : []),
-    ...(p.repoLink ? [{ label: t('action.copyRepo'), icon: 'copy', onSelect: () => ctx.post({ type: 'copy', text: p.repoLink!, what: t('detail.repoUrl') }) }] : []),
+    ...(p.hermesUrl ? [{
+      label: t('action.hermes'), icon: 'link-external',
+      onSelect: () => ctx.post({ type: 'openExternal', url: p.hermesUrl! }),
+    }] : []),
+    ...(p.repoLink ? [{
+      label: t('action.copyRepo'), icon: 'copy',
+      onSelect: () => ctx.post({ type: 'copy', text: p.repoLink!, what: t('detail.repoUrl') }),
+    }] : []),
   ];
   return menu(`project-${p.id}`, t('action.more'), items);
 }
@@ -64,7 +77,7 @@ function overflow(ctx: Ctx, p: ProjectVM): HTMLElement | null {
 /** Name, unit, status, the deadline rail, best score with its attempts, tokens left. */
 function hero(ctx: Ctx, p: ProjectVM): HTMLElement {
   const { t, lang } = ctx, c = projectClock(p);
-  const g = ctx.graders.get(p.id), history = g?.history ?? [], latest = history.at(-1), q = g?.quota;
+  const g = ctx.graders.get(p.id), history = g?.history ?? [], q = g?.quota;
   const scores = history.map(r => r.score).filter((v): v is number => v !== null);
   const best = scores.length ? Math.max(...scores) : null;
   const left = Date.parse(c.target) - Date.now(), pct = Math.round(c.elapsed * 100);
@@ -105,8 +118,8 @@ function commitWarnings(ctx: Ctx, p: ProjectVM, graded: string | null): HTMLElem
 
 function work(ctx: Ctx, p: ProjectVM): HTMLElement {
   const { t, lang } = ctx;
-  const g: GraderVM | undefined = ctx.graders.get(p.id);
-  const history: TestResultSummary[] = g?.history ?? [], latest = history.at(-1);
+  const g = ctx.graders.get(p.id);
+  const history = g?.history ?? [], latest = history.at(-1);
   const checks = deliveryChecks(ctx, p);
   const verdict = readinessVerdict(ctx.readiness.get(p.id), checks);
   const failing = checks.filter(c => c.status === 'fail').length;

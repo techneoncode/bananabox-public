@@ -3,7 +3,12 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { shellSplit } from '../codingStyle/shell';
-import { CONFIG_FILE, loadDeliveryConfig, privateConfigPath, saveDeliveryConfig } from './config';
+import {
+  CONFIG_FILE,
+  loadDeliveryConfig,
+  privateConfigPath,
+  saveDeliveryConfig,
+} from './config';
 import type { DeliveryConfig, TestStep } from '../shared/deliveryTypes';
 import { tr } from '../util/text';
 
@@ -19,7 +24,7 @@ const empty = (): DeliveryConfig => ({
   recipes: Object.create(null),
 });
 
-/** Shell operators a command must not contain: commands run without a shell, so these would be literal arguments. */
+/** Commands run without a shell, so these would reach them as literal arguments. */
 export const SHELL_TOKENS = ['&&', '|', '||', ';', '>', '<', '>>'];
 
 const validate = (v: string): string | undefined => {
@@ -31,7 +36,7 @@ const validate = (v: string): string | undefined => {
     : undefined;
 };
 
-/** Opens the config to edit by hand: the private copy, or the repository's file when that one is broken. */
+/** Opens the file for hand editing. */
 async function openConfigFile(path: string) {
   await vscode.window.showTextDocument(
     await vscode.workspace.openTextDocument(vscode.Uri.file(path)),
@@ -104,8 +109,8 @@ export async function configureChecks(
 }
 
 /**
- * One test command to save; `legacy`: the task has no per-test detail, so the older task-level
- * recipe this step replaces is removed.
+ * `legacy` marks a task with no per-test detail: its old task-level recipe
+ * is dropped.
  */
 export interface StepUpdate {
   task: string;
@@ -115,12 +120,16 @@ export interface StepUpdate {
 }
 
 /**
- * Saves (or, with `null`, forgets) the commands believed to reproduce grader tests, in one write.
- * Validation is the config's own: if any step is invalid, nothing is written.
+ * Saves, or forgets when `step` is `null`, the commands that reproduce grader
+ * tests, in one write. An invalid step leaves the config untouched.
  */
-export async function saveTestSteps(root: string, updates: readonly StepUpdate[], t: Translate): Promise<void> {
+export async function saveTestSteps(
+  root: string,
+  updates: readonly StepUpdate[],
+  t: Translate,
+): Promise<void> {
   if (!vscode.workspace.isTrusted) throw new Error(t('delivery.trust'));
-  if (updates.some(u => u.step?.command?.some((a) => SHELL_TOKENS.includes(a)))) {
+  if (updates.some((u) => u.step?.command?.some((a) => SHELL_TOKENS.includes(a)))) {
     throw new Error(tr('Use a command with arguments, without pipes or redirections.'));
   }
   const config = (await loadDeliveryConfig(root)) ?? empty();

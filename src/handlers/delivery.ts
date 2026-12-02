@@ -5,7 +5,10 @@ import { fresh } from '../api/requestGuard';
 import type { ProjectRules } from '../codingStyle/api';
 import { saveTestSteps, type StepUpdate } from '../delivery/configure';
 import { privateConfigPath, testStep } from '../delivery/config';
-import { planReproduction, undetailedTestNames } from '../delivery/reproducePlan';
+import {
+  planReproduction,
+  undetailedTestNames,
+} from '../delivery/reproducePlan';
 import { buildRecipePrompt } from '../domain/recipePrompt';
 import { recipeExport } from '../domain/reproduction';
 import type { RecipeSuggestion } from '../domain/recipeSuggestion';
@@ -36,7 +39,7 @@ export function clearDelivery(c: Controller): void {
   c.reproduction.clear();
   c.guided.clear();
   c.subjectFunctions.clear();
-  c.localWatchers.forEach(w => w.dispose());
+  c.localWatchers.forEach((w) => w.dispose());
   c.localWatchers.clear();
   c.deliveryRoots.clear();
 }
@@ -129,7 +132,10 @@ export function projectRules(
 
   const scope = c.functionScope();
   const subject = c.subjectFunctions.get(scope, best.id);
-  if (subject.status !== 'reading' && (!subject.makefile || !subject.forbidden)) {
+  if (
+    subject.status !== 'reading'
+    && (!subject.makefile || !subject.forbidden)
+  ) {
     void c.subjectFunctions.ensure(scope, project).catch(() => undefined);
   }
   const allowedFunctions = (subject.names.length || subject.forbidden?.length)
@@ -185,11 +191,16 @@ export async function watchLocal(c: Controller, project: ProjectVM) {
       c.readiness.invalidate(project.id);
     }
   };
-  // Bananabox's own copy of the config lives outside the repository: hand edits refresh the checks too.
+  // Bananabox's copy of the config lives outside the repository, so hand
+  // edits to it must refresh the checks too.
   const own = privateConfigPath(root);
-  const configWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dirname(own), basename(own)));
+  const configWatcher = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(dirname(own), basename(own)),
+  );
   const configChanged = () => {
-    if (c.readiness.get(project.id)?.status !== 'running') c.readiness.invalidate(project.id);
+    if (c.readiness.get(project.id)?.status !== 'running') {
+      c.readiness.invalidate(project.id);
+    }
   };
   const subscriptions = [
     watcher,
@@ -202,7 +213,7 @@ export async function watchLocal(c: Controller, project: ProjectVM) {
     configWatcher.onDidDelete(configChanged),
   ];
   c.localWatchers.set(project.id, {
-    dispose: () => subscriptions.forEach(s => s.dispose()),
+    dispose: () => subscriptions.forEach((s) => s.dispose()),
   });
 }
 
@@ -229,7 +240,7 @@ export async function checkReadiness(c: Controller, projectId?: number) {
   const allowed = c.functionRules.disabled(scope, project.id)
     ? null
     : c.subjectFunctions.ensure(scope, project).then(
-      s => effectiveFunctions(s, custom),
+      (s) => effectiveFunctions(s, custom),
       () => custom,
     );
   return c.readiness.check(
@@ -250,14 +261,14 @@ export async function loadComparisonFiles(
   after: number,
 ) {
   const history = c.grader.get(id)?.history;
-  const a = history?.find(r => r.id === before);
-  const b = history?.find(r => r.id === after);
+  const a = history?.find((r) => r.id === before);
+  const b = history?.find((r) => r.id === after);
   if (!a || !b) return;
 
   const session = c.auth.accessToken;
   let files: string[] | null = null;
   const project = c.projects.get(id);
-  const root = project && await c.localRoot(project);
+  const root = project && (await c.localRoot(project));
   if (validCommit(a.commit) && validCommit(b.commit)) {
     if (root) {
       try {
@@ -287,7 +298,7 @@ export async function loadComparisonFiles(
   }
 }
 
-/** Replays the chosen grader tasks locally (one, or all of a run), building once first. */
+/** Replays the chosen grader tasks locally, building once first. */
 export async function reproduce(
   c: Controller,
   projectId: number,
@@ -298,30 +309,41 @@ export async function reproduce(
   if (
     !Array.isArray(tasks) ||
     !tasks.length ||
-    !tasks.every(x => typeof x === 'string') ||
+    !tasks.every((x) => typeof x === 'string') ||
     !Number.isSafeInteger(resultId) ||
-    !c.grader.get(projectId)?.history.some(r => r.id === resultId)
+    !c.grader.get(projectId)?.history.some((r) => r.id === resultId)
   ) {
     return;
   }
   const session = c.auth.accessToken;
   const detail = await c.grader.detail(projectId, resultId);
-  if (!tasks.some(name => detail.tasks.some(t => t.name === name))) return;
+  if (!tasks.some((name) => detail.tasks.some((t) => t.name === name))) return;
 
   const project = c.projects.get(projectId);
-  const root = project && await c.localRoot(project);
+  const root = project && (await c.localRoot(project));
   const t = createT(config.language());
   if (!root) {
     c.toast('warn', t('style.noLocalCopy'));
     return;
   }
 
-  const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
+  const plan = await discoverPlan(
+    root,
+    detail,
+    c.graderCommand.get(c.functionScope(), projectId),
+  );
   const job = await planReproduction(root, detail, tasks, plan);
-  // Run what the tab shows: an unsaved draft replaces its test's saved step, once validated like a save.
+  // Run what the tab shows: an unsaved draft replaces its test's saved step,
+  // once validated like a save.
   const invalid: string[] = [];
-  for (const draft of drafts as Array<{ task?: unknown; test?: unknown; step?: unknown }>) {
-    const test = job.tasks.find(x => x.task === draft?.task)?.tests.find(x => x.name === draft?.test);
+  for (const draft of drafts as Array<{
+    task?: unknown;
+    test?: unknown;
+    step?: unknown;
+  }>) {
+    const test = job.tasks
+      .find((x) => x.task === draft?.task)
+      ?.tests.find((x) => x.name === draft?.test);
     if (!test) continue;
     try {
       test.step = testStep(draft.step, `${draft.task} / ${draft.test}`);
@@ -329,7 +351,12 @@ export async function reproduce(
       invalid.push(e instanceof Error ? e.message : String(e));
     }
   }
-  if (invalid.length) c.toast('error', t('reproduce.saveErrors', { n: invalid.length, first: invalid[0] }));
+  if (invalid.length) {
+    c.toast(
+      'error',
+      t('reproduce.saveErrors', { n: invalid.length, first: invalid[0] }),
+    );
+  }
   if (
     !c.auth.isSignedIn ||
     session !== c.auth.accessToken ||
@@ -341,8 +368,9 @@ export async function reproduce(
 }
 
 /**
- * Saves commands for grader tests from the Reproduce tab (one, or every draft at once); a `null`
- * step forgets the saved one. Steps that fail validation are reported and the others still saved.
+ * Saves commands for grader tests from the Reproduce tab, one or every draft
+ * at once. A `null` step forgets the saved one. Steps that fail validation are
+ * reported, and the others are still saved.
  */
 export async function saveReproductionSteps(
   c: Controller,
@@ -352,30 +380,49 @@ export async function saveReproductionSteps(
 ) {
   const t = createT(config.language());
   const project = c.projects.get(projectId);
-  const root = project && await c.localRoot(project);
+  const root = project && (await c.localRoot(project));
   if (!root || !Array.isArray(items) || items.length > 500) return;
-  if (!c.grader.get(projectId)?.history.some(r => r.id === resultId)) return;
+  if (!c.grader.get(projectId)?.history.some((r) => r.id === resultId)) return;
   const detail = await c.grader.detail(projectId, resultId);
   const updates: StepUpdate[] = [];
   const errors: string[] = [];
-  for (const item of items as Array<{ task?: unknown; test?: unknown; step?: unknown }>) {
+  for (const item of items as Array<{
+    task?: unknown;
+    test?: unknown;
+    step?: unknown;
+  }>) {
     const { task, test } = item ?? {};
     if (typeof task !== 'string' || typeof test !== 'string') continue;
-    const graded = detail.tasks.find(x => x.name === task);
+    const graded = detail.tasks.find((x) => x.name === task);
     if (!graded) continue;
     const legacy = !graded.tests?.length;
-    const names = legacy ? [...undetailedTestNames(graded), graded.name] : graded.tests!.map(x => x.name);
+    const names = legacy
+      ? [...undetailedTestNames(graded), graded.name]
+      : graded.tests!.map((x) => x.name);
     if (!names.includes(test)) continue;
     try {
-      updates.push({ task, test, legacy, step: item.step === null ? null : testStep(item.step, `${task} / ${test}`) });
+      updates.push({
+        task,
+        test,
+        legacy,
+        step: item.step === null
+          ? null
+          : testStep(item.step, `${task} / ${test}`),
+      });
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e));
     }
   }
   try {
     if (updates.length) await saveTestSteps(root, updates, t);
-    if (errors.length) c.toast('error', t('reproduce.saveErrors', { n: errors.length, first: errors[0] }));
-    else if (updates.length > 1) c.toast('info', t('reproduce.savedAll', { n: updates.length }));
+    if (errors.length) {
+      c.toast(
+        'error',
+        t('reproduce.saveErrors', { n: errors.length, first: errors[0] }),
+      );
+    } else if (updates.length > 1) {
+      c.toast('info', t('reproduce.savedAll', { n: updates.length }));
+    }
   } catch (e) {
     c.toast('error', e instanceof Error ? e.message : String(e));
   }
@@ -383,43 +430,103 @@ export async function saveReproductionSteps(
 }
 
 /**
- * Sends the Reproduce tab what we believe the grader ran for a result: the build, then per task
- * the test steps with the grader's own verdicts. Nothing runs here.
+ * Sends the Reproduce tab what we believe the grader ran for a result: the
+ * build, then per task the test steps with the grader's own verdicts. Nothing
+ * runs here.
  */
-export async function pushRecipe(c: Controller, projectId: number, resultId: number, only?: Surface) {
-  if (!Number.isSafeInteger(resultId) || !c.grader.get(projectId)?.history.some(r => r.id === resultId)) return;
+export async function pushRecipe(
+  c: Controller,
+  projectId: number,
+  resultId: number,
+  only?: Surface,
+) {
+  if (
+    !Number.isSafeInteger(resultId) ||
+    !c.grader.get(projectId)?.history.some((r) => r.id === resultId)
+  ) {
+    return;
+  }
   const project = c.projects.get(projectId);
   try {
     const detail = await c.grader.detail(projectId, resultId);
-    const root = project && await c.localRoot(project);
+    const root = project && (await c.localRoot(project));
     if (!root) {
-      c.post({ type: 'recipe', projectId, resultId, recipe: null, error: createT(config.language())('style.noLocalCopy') }, only);
+      c.post(
+        {
+          type: 'recipe',
+          projectId,
+          resultId,
+          recipe: null,
+          error: createT(config.language())('style.noLocalCopy'),
+        },
+        only,
+      );
       return;
     }
-    const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
-    const job = await planReproduction(root, detail, detail.tasks.map(x => x.name), plan);
+    const plan = await discoverPlan(
+      root,
+      detail,
+      c.graderCommand.get(c.functionScope(), projectId),
+    );
+    const job = await planReproduction(
+      root,
+      detail,
+      detail.tasks.map((x) => x.name),
+      plan,
+    );
     c.post({ type: 'recipe', projectId, resultId, recipe: job, error: null }, only);
   } catch (e) {
-    c.post({ type: 'recipe', projectId, resultId, recipe: null, error: e instanceof Error ? e.message : String(e) }, only);
+    c.post(
+      {
+        type: 'recipe',
+        projectId,
+        resultId,
+        recipe: null,
+        error: e instanceof Error ? e.message : String(e),
+      },
+      only,
+    );
   }
 }
 
 /** Opens every recipe of a grader run, with the grader's verdicts and the last local run, as one JSON document. */
-export async function exportRecipes(c: Controller, projectId: number, resultId: number) {
-  if (!Number.isSafeInteger(resultId) || !c.grader.get(projectId)?.history.some(r => r.id === resultId)) return;
+export async function exportRecipes(
+  c: Controller,
+  projectId: number,
+  resultId: number,
+) {
+  if (
+    !Number.isSafeInteger(resultId) ||
+    !c.grader.get(projectId)?.history.some((r) => r.id === resultId)
+  ) {
+    return;
+  }
   const project = c.projects.get(projectId);
-  const root = project && await c.localRoot(project);
+  const root = project && (await c.localRoot(project));
   if (!root) {
     c.toast('warn', createT(config.language())('style.noLocalCopy'));
     return;
   }
   try {
     const detail = await c.grader.detail(projectId, resultId);
-    const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
-    const job = await planReproduction(root, detail, detail.tasks.map(x => x.name), plan);
+    const plan = await discoverPlan(
+      root,
+      detail,
+      c.graderCommand.get(c.functionScope(), projectId),
+    );
+    const job = await planReproduction(
+      root,
+      detail,
+      detail.tasks.map((x) => x.name),
+      plan,
+    );
     const doc = await vscode.workspace.openTextDocument({
       language: 'json',
-      content: JSON.stringify(recipeExport(project.name, detail, job, c.reproduction.get(projectId)), null, 2),
+      content: JSON.stringify(
+        recipeExport(project.name, detail, job, c.reproduction.get(projectId)),
+        null,
+        2,
+      ),
     });
     await vscode.window.showTextDocument(doc, { preview: false });
   } catch (e) {
@@ -434,8 +541,8 @@ export async function compareCommits(
   after: number,
 ) {
   const history = c.grader.get(id)?.history;
-  const a = history?.find(r => r.id === before);
-  const b = history?.find(r => r.id === after);
+  const a = history?.find((r) => r.id === before);
+  const b = history?.find((r) => r.id === after);
   if (
     !a?.commit ||
     !b?.commit ||
@@ -446,7 +553,7 @@ export async function compareCommits(
   }
 
   const p = c.projects.get(id);
-  const root = p && await c.localRoot(p);
+  const root = p && (await c.localRoot(p));
   if (root) {
     try {
       await c.showChanges(root, a.commit, b.commit);
@@ -485,7 +592,15 @@ export async function showChanges(
     for (const file of untracked) {
       if (generated.includes(file)) continue;
       const data = await readFile(await safeProjectPath(root, file));
-      text += `\n+++ ${file}\n${data.includes(0) ? '[binary]' : data.toString('utf8').slice(0, 100_000).split('\n').map(l => `+${l}`).join('\n')}\n`;
+      const body = data.includes(0)
+        ? '[binary]'
+        : data
+          .toString('utf8')
+          .slice(0, 100_000)
+          .split('\n')
+          .map((l) => `+${l}`)
+          .join('\n');
+      text += `\n+++ ${file}\n${body}\n`;
     }
   }
   const doc = await vscode.workspace.openTextDocument({
@@ -495,7 +610,11 @@ export async function showChanges(
   await vscode.window.showTextDocument(doc, { preview: true });
 }
 
-export async function guidedDelivery(c: Controller, projectId?: number, milestone: Milestone = 'delivery') {
+export async function guidedDelivery(
+  c: Controller,
+  projectId?: number,
+  milestone: Milestone = 'delivery',
+) {
   const project = projectId === undefined
     ? c.projects.current
     : c.projects.get(projectId);
@@ -532,9 +651,9 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
         const failures = milestoneChecks(milestone, vm.checks, vm, {
           c: vm.c ?? true,
           disabled: config.disabledChecks()[milestone],
-        }, t).filter(ch => ch.status === 'fail' && ch.id !== 'git');
+        }, t).filter((ch) => ch.status === 'fail' && ch.id !== 'git');
         const style = c.style.get(project.id);
-        if (failures.some(ch => ch.id === 'style') && style) {
+        if (failures.some((ch) => ch.id === 'style') && style) {
           const decision = await prompts.styleGate({
             name: project.name,
             ...style,
@@ -544,7 +663,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
             return false;
           }
         }
-        if (failures.some(ch => ch.id !== 'style')) {
+        if (failures.some((ch) => ch.id !== 'style')) {
           c.toast('warn', t('delivery.fixFirst'));
           return false;
         }
@@ -557,7 +676,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
       if (
         verified !== (await snapshot(root, generated)).fingerprint ||
         vscode.workspace.textDocuments.some(
-          d => d.isDirty && d.uri.fsPath.startsWith(`${root}/`),
+          (d) => d.isDirty && d.uri.fsPath.startsWith(`${root}/`),
         )
       ) {
         c.readiness.invalidate(project.id);
@@ -591,7 +710,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
         if (!files.length) return true;
 
         const selected = await vscode.window.showQuickPick(
-          files.map(file => ({ label: file, picked: true })),
+          files.map((file) => ({ label: file, picked: true })),
           {
             canPickMany: true,
             title: t('delivery.pickFiles'),
@@ -604,7 +723,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
           title: t('delivery.commitMessage'),
           prompt: t('delivery.commitPrompt', { n: selected.length }),
           value: t('delivery.defaultCommit', { name: project.name }),
-          validateInput: v =>
+          validateInput: (v) =>
             v.trim() ? undefined : t('delivery.messageRequired'),
         });
         if (message === undefined) return false;
@@ -618,7 +737,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
           '--literal-pathspecs',
           'add',
           '--',
-          ...selected.map(f => f.label),
+          ...selected.map((f) => f.label),
         ]);
         await gitBytes(root, [
           '--literal-pathspecs',
@@ -627,7 +746,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
           '-m',
           message,
           '--',
-          ...selected.map(f => f.label),
+          ...selected.map((f) => f.label),
         ]);
 
         const git = await deliveryGitState(root, generated);
@@ -706,7 +825,7 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
       const unknown =
         c.readiness
           .get(project.id)
-          ?.checks.filter(ch => ch.status === 'unknown') ?? [];
+          ?.checks.filter((ch) => ch.status === 'unknown') ?? [];
       const detail = [
         t('run.tokens', {
           left: grader.quota!.remaining,
@@ -714,7 +833,9 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
         }),
         unknown.length
           ? t('delivery.finalUnchecked', {
-            checks: unknown.map(ch => t(`delivery.check.${ch.id}`)).join(', '),
+            checks: unknown
+              .map((ch) => t(`delivery.check.${ch.id}`))
+              .join(', '),
           })
           : '',
       ]
@@ -745,8 +866,11 @@ export async function guidedDelivery(c: Controller, projectId?: number, mileston
 
 const subjectTexts = new Map<string, string>();
 
-/** Subject text for the Copilot prompt, kept in memory per subject document (a few at most). */
-export async function subjectText(c: Controller, project: ProjectVM): Promise<string> {
+/** Subject text for the Copilot prompt, cached per subject document (a few at most). */
+export async function subjectText(
+  c: Controller,
+  project: ProjectVM,
+): Promise<string> {
   const doc = await c.subject.functionsDocument(project);
   if (!doc) return '';
   const key = `${project.id}:${doc.name}`;
@@ -754,14 +878,17 @@ export async function subjectText(c: Controller, project: ProjectVM): Promise<st
   if (known !== undefined) return known;
   const text = await extractPdfText(doc.bytes);
   subjectTexts.set(key, text);
-  if (subjectTexts.size > 4) subjectTexts.delete(subjectTexts.keys().next().value!);
+  if (subjectTexts.size > 4) {
+    subjectTexts.delete(subjectTexts.keys().next().value!);
+  }
   return text;
 }
 
 /**
- * Asks the user's Copilot to draft commands for the chosen tasks' tests that have no saved command
- * (`all`: those that have one too, to compare with another model).
- * The drafts go back to the Reproduce tab only: nothing is saved or run here.
+ * Asks the user's Copilot to draft commands for the chosen tasks' tests that
+ * have no saved command (`all` also includes those that have one, to compare
+ * with another model). The drafts go back to the Reproduce tab only: nothing
+ * is saved or run here.
  */
 export async function suggestRecipe(
   c: Controller,
@@ -774,54 +901,98 @@ export async function suggestRecipe(
 ) {
   if (
     !Array.isArray(tasks) ||
-    !tasks.every(x => typeof x === 'string') ||
+    !tasks.every((x) => typeof x === 'string') ||
     !Number.isSafeInteger(resultId) ||
-    !c.grader.get(projectId)?.history.some(r => r.id === resultId)
+    !c.grader.get(projectId)?.history.some((r) => r.id === resultId)
   ) {
     return;
   }
   const t = createT(config.language());
-  const reply = (suggestion: RecipeSuggestion | null, error: string | null, nothingLeft = false) =>
-    c.post({ type: 'recipeSuggestion', projectId, resultId, suggestion, error, ...(nothingLeft ? { nothingLeft } : {}) });
+  const reply = (
+    suggestion: RecipeSuggestion | null,
+    error: string | null,
+    nothingLeft = false,
+  ) =>
+    c.post({
+      type: 'recipeSuggestion',
+      projectId,
+      resultId,
+      suggestion,
+      error,
+      ...(nothingLeft ? { nothingLeft } : {}),
+    });
   try {
     const project = c.projects.get(projectId);
-    const root = project && await c.localRoot(project);
+    const root = project && (await c.localRoot(project));
     if (!project || !root) return reply(null, t('style.noLocalCopy'));
     const detail = await c.grader.detail(projectId, resultId);
-    const plan = await discoverPlan(root, detail, c.graderCommand.get(c.functionScope(), projectId));
+    const plan = await discoverPlan(
+      root,
+      detail,
+      c.graderCommand.get(c.functionScope(), projectId),
+    );
     const wanted = new Set(tasks);
     const skipped = new Set(skip);
-    // Fixing: the saved recipes of these tests, with what they gave in the last local run.
-    const fixing = new Set(fix.map(x => `${x.task}\u0000${x.test}`));
+    // When fixing: the saved recipes of these tests, with what they gave in
+    // the last local run.
+    const fixing = new Set(fix.map((x) => `${x.task}\u0000${x.test}`));
     const run = c.reproduction.get(projectId);
     const ranHere = run?.resultId === resultId ? run : undefined;
-    // Old trace-format tasks count as one test named after the task. A step guessed from the
-    // repository is asked again like a missing one: such guesses rarely match the grader.
-    const job = await planReproduction(root, detail, detail.tasks.map(x => x.name), plan);
+    // Old trace-format tasks count as one test named after the task. A step
+    // guessed from the repository is asked again like a missing one: such
+    // guesses rarely match the grader.
+    const job = await planReproduction(
+      root,
+      detail,
+      detail.tasks.map((x) => x.name),
+      plan,
+    );
     const tests = job.tasks
-      .filter(task => fixing.size || wanted.has(task.task))
-      .flatMap(task => task.tests
-        .filter(tc => fixing.size
+      .filter((task) => fixing.size || wanted.has(task.task))
+      .flatMap((task) => task.tests
+        .filter((tc) => fixing.size
           ? fixing.has(`${task.task}\u0000${tc.name}`)
-          : (all || !tc.step?.command || tc.step.source === 'repository') && !skipped.has(`${task.task}\u0000${tc.name}`))
-        .map(tc => {
-          const graded = detail.tasks.find(x => x.name === task.task);
-          const gradedTest = graded?.tests?.find(x => x.name === tc.name);
-          const passed = gradedTest ? gradedTest.passed : graded?.status === 'passed';
+          : (all || !tc.step?.command || tc.step.source === 'repository')
+            && !skipped.has(`${task.task}\u0000${tc.name}`))
+        .map((tc) => {
+          const graded = detail.tasks.find((x) => x.name === task.task);
+          const gradedTest = graded?.tests?.find((x) => x.name === tc.name);
+          const passed = gradedTest
+            ? gradedTest.passed
+            : graded?.status === 'passed';
           const step = tc.step;
-          const local = ranHere?.tasks.find(x => x.task === task.task)?.tests.find(x => x.name === tc.name);
+          const local = ranHere?.tasks
+            .find((x) => x.task === task.task)
+            ?.tests.find((x) => x.name === tc.name);
           return {
-            task: task.task, name: tc.name, passed,
-            ...(!gradedTest && graded?.achievement ? { about: graded.achievement } : {}),
-            comment: gradedTest?.comment ?? (passed ? '' : tc.oracle.message || graded?.trace.slice(-300) || ''),
-            ...(fixing.size && step && local && !['pending', 'running', 'needsCommand', 'needsEnv', 'cancelled'].includes(local.status)
-              ? { previous: { step, exit: local.exitCode, stdout: local.stdout, stderr: local.stderr, timedOut: local.timedOut } }
+            task: task.task,
+            name: tc.name,
+            passed,
+            ...(!gradedTest && graded?.achievement
+              ? { about: graded.achievement }
+              : {}),
+            comment: gradedTest?.comment ?? (passed
+              ? ''
+              : tc.oracle.message || graded?.trace.slice(-300) || ''),
+            ...(fixing.size && step && local
+              && !['pending', 'running', 'needsCommand', 'needsEnv', 'cancelled']
+                .includes(local.status)
+              ? {
+                previous: {
+                  step,
+                  exit: local.exitCode,
+                  stdout: local.stdout,
+                  stderr: local.stderr,
+                  timedOut: local.timedOut,
+                },
+              }
               : {}),
           };
         }));
     if (!tests.length) return reply(null, t('copilot.nothing'), !all);
 
-    const make = plan.makefiles.find(m => m.directory === '.') ?? plan.makefiles[0];
+    const make = plan.makefiles.find((m) => m.directory === '.')
+      ?? plan.makefiles[0];
     const binary = make?.name
       ?? c.subjectFunctions.get(c.functionScope(), projectId).makefile?.binary
       ?? null;
@@ -833,7 +1004,7 @@ export async function suggestRecipe(
     });
     const suggestion = await c.copilot.suggest(
       prompt,
-      tests.map(x => ({ task: x.task, test: x.name })),
+      tests.map((x) => ({ task: x.task, test: x.name })),
       binary,
     );
     if (suggestion) reply(suggestion, null);
