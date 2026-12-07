@@ -3,6 +3,21 @@
 All notable changes to Bananabox are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.0] - 2026-12-07
+
+### Added
+- **Import JSON** in the Reproduce tab saves the commands of a recipes file exported by someone else, for the tests of the grader run with the same task and test name.
+  - Before saving, GitHub Copilot checks the imported commands for anything harmful, and flagged ones are skipped. The request is shown before it is sent.
+  - Without Copilot, you decide whether to import them without a check.
+- **Make every kickoff required** (`bananabox.requireKickoffs`, off by default): the calendar treats the kick-offs of your promotion as required, even before you register to the module.
+
+### Changed
+- The calendar has a **week** and a **day** view drawn as a timetable, with one colour per unit.
+
+### Fixed
+- Your group is found again when the project list hides the logins, and its member count is shown.
+- Opening a project no longer erases the registration already given by the project list.
+
 ## [2.3.0] - 2026-12-01
 
 ### Added
