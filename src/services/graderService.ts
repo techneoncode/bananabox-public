@@ -166,7 +166,10 @@ export class GraderService implements vscode.Disposable {
   ): Promise<void> {
     const at = this.loadedAt.get(project.id);
     if (this.loads.has(project.id)) return this.loads.get(project.id)!;
-    if (at !== undefined && Date.now() - at < maxAge && !wantsFresh()) {
+    const state = this.states.get(project.id);
+    // A registration learned since the last load changes the gate: reload.
+    const gateMoved = state?.reason !== this.canRun(project).reason;
+    if (at !== undefined && Date.now() - at < maxAge && !wantsFresh() && !gateMoved) {
       return Promise.resolve();
     }
     return background

@@ -3,6 +3,8 @@ export const shellStrings: Record<'en' | 'fr', Record<string, string>> = {
   en: {
     'app.me.reminders': 'Defense reminders',
     'app.me.remindersSub': 'Full-screen countdown 60, 30 and 15 min before a defense, follow-up or midterm',
+    'app.me.kickoffs': 'Make every kickoff required',
+    'app.me.kickoffsSub': 'In the calendar, even before you register to the module',
     'app.me.bananaTheme': 'Banana theme',
     'app.me.bananaThemeSub': 'Buttons in the Bananabox colours instead of the VS Code theme',
     'action.close': 'Close',
@@ -27,6 +29,8 @@ export const shellStrings: Record<'en' | 'fr', Record<string, string>> = {
   fr: {
     'app.me.reminders': 'Rappels de soutenance',
     'app.me.remindersSub': 'Compte à rebours plein écran 60, 30 et 15 min avant une soutenance, un follow-up ou un midterm',
+    'app.me.kickoffs': 'Rendre tous les kick-offs obligatoires',
+    'app.me.kickoffsSub': 'Dans le calendrier, même avant l’inscription au module',
     'app.me.bananaTheme': 'Thème Banana',
     'app.me.bananaThemeSub': 'Boutons aux couleurs de Bananabox plutôt que celles du thème VS Code',
     'action.close': 'Fermer',

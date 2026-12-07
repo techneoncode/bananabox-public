@@ -343,6 +343,11 @@ function controls(
       title: t('reproduce.exportTitle'),
       onclick: () => ctx.post({ type: 'exportRecipes', projectId: p.id, resultId }),
     }, icon('export'), t('reproduce.export')),
+    h('button.btn', {
+      type: 'button',
+      title: t('reproduce.importTitle'),
+      onclick: () => ctx.post({ type: 'importRecipes', projectId: p.id, resultId }),
+    }, icon('folder-opened'), t('reproduce.import')),
     copilot?.available && h('span.muted.small.repro-model',
       copilot.model ? t('copilot.model', { model: copilot.model }) : t('copilot.noModelYet'),
       ' ',

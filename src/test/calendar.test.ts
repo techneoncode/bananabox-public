@@ -242,19 +242,14 @@ test('calendar: the automation plan says what happens to each open required sess
   assert.equal(autoPlan(events, { ...prefs, autoRegister: false }, now)[0].action, 'off');
 });
 
-test('calendar: overlapping sessions share a group, separate ones do not', async () => {
-  const { overlapGroups } = await import('../domain/calendar');
-  const s = (start: string, end: string) => ({
-    start: `2030-11-10T${start}:00Z`,
-    end: `2030-11-10T${end}:00Z`,
-  });
-  const groups = overlapGroups([
-    s('09:30', '12:00'),
-    s('10:00', '11:00'),
-    s('11:30', '13:00'),
-    s('13:00', '14:00'),
-    s('16:00', '17:00'),
-  ]);
-  assert.deepEqual(groups.map(g => g.items.length), [3, 1, 1]);
-  assert.equal(groups[0].end, Date.parse('2030-11-10T13:00:00Z'));
+test('every kick-off option: kept and required before registering to the unit, except extracurriculars', () => {
+  const at = { startDate: '2030-11-12T09:00:00.000Z', endDate: '2030-11-12T10:00:00.000Z' };
+  const raw = [
+    { ...at, id: 1, activityName: 'Kick-off - a', unitCode: 'G-NEW-100', projectInstanceId: 1 },
+    { ...at, id: 2, activityName: 'Bootstrap - a', unitCode: 'G-NEW-100', projectInstanceId: 1 },
+    { ...at, id: 3, activityName: 'Kick-off - b', unitCode: 'S-EPI-000' },
+  ];
+  const run = (on: boolean) => normalizeEvents(raw, [], new Set(), new Set(), on).map(e => [e.id, e.required]);
+  assert.deepEqual(run(false), []);
+  assert.deepEqual(run(true), [[1, true]]);
 });

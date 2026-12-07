@@ -10,7 +10,8 @@ import {
   undetailedTestNames,
 } from '../delivery/reproducePlan';
 import { buildRecipePrompt } from '../domain/recipePrompt';
-import { recipeExport } from '../domain/reproduction';
+import { buildReviewPrompt, parseReview } from '../domain/recipeReview';
+import { recipeExport, recipeImport } from '../domain/reproduction';
 import type { RecipeSuggestion } from '../domain/recipeSuggestion';
 import { extractPdfText } from '../services/pdfText';
 import { discoverPlan } from '../delivery/discovery';
@@ -377,12 +378,14 @@ export async function saveReproductionSteps(
   projectId: number,
   resultId: number,
   items: unknown,
-) {
+): Promise<number> {
   const t = createT(config.language());
   const project = c.projects.get(projectId);
   const root = project && (await c.localRoot(project));
-  if (!root || !Array.isArray(items) || items.length > 500) return;
-  if (!c.grader.get(projectId)?.history.some((r) => r.id === resultId)) return;
+  if (!root || !Array.isArray(items) || items.length > 500) return 0;
+  if (!c.grader.get(projectId)?.history.some((r) => r.id === resultId)) {
+    return 0;
+  }
   const detail = await c.grader.detail(projectId, resultId);
   const updates: StepUpdate[] = [];
   const errors: string[] = [];
@@ -427,6 +430,101 @@ export async function saveReproductionSteps(
     c.toast('error', e instanceof Error ? e.message : String(e));
   }
   await pushRecipe(c, projectId, resultId);
+  return updates.length;
+}
+
+/**
+ * Saves the commands of a JSON file someone exported, for the tests of this
+ * grader run that have the same task and test name. Each command goes through
+ * the same validation as one typed in the tab.
+ */
+export async function importRecipes(
+  c: Controller,
+  projectId: number,
+  resultId: number,
+) {
+  if (!c.grader.get(projectId)?.history.some((r) => r.id === resultId)) return;
+
+  const t = createT(config.language());
+  const [file] = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    filters: { JSON: ['json'] },
+    openLabel: t('reproduce.importOpen'),
+  }) ?? [];
+  if (!file) return;
+
+  let items: ReturnType<typeof recipeImport>;
+  try {
+    const bytes = await vscode.workspace.fs.readFile(file);
+    items = bytes.length > 5_000_000
+      ? null
+      : recipeImport(JSON.parse(Buffer.from(bytes).toString('utf8')));
+  } catch {
+    items = null;
+  }
+  if (!items) {
+    c.toast('error', t('reproduce.importInvalid'));
+    return;
+  }
+
+  if (!items.length) {
+    c.toast('warn', t('reproduce.importNone'));
+    return;
+  }
+
+  const safe = await reviewImported(c, items, t);
+  if (!safe?.length) return;
+  if (!(await saveReproductionSteps(c, projectId, resultId, safe))) {
+    c.toast('warn', t('reproduce.importNone'));
+  }
+}
+
+/**
+ * The commands of an imported file come from someone else and run here, so
+ * Copilot reads them first, in one request, and the ones it flags are dropped.
+ * Without Copilot the user decides. Null: nothing may be imported.
+ */
+async function reviewImported<T extends { test: string; step: unknown }>(
+  c: Controller,
+  items: T[],
+  t: ReturnType<typeof createT>,
+): Promise<T[] | null> {
+  if (!c.copilot.ready()) {
+    const anyway = t('reproduce.importAnyway');
+    const answer = await vscode.window.showWarningMessage(
+      t('reproduce.importNoCopilot'),
+      { modal: true },
+      anyway,
+    );
+    return answer === anyway ? items : null;
+  }
+
+  try {
+    const answer = await c.copilot.ask([buildReviewPrompt(items)], {
+      confirm: (model, tokens) =>
+        t('reproduce.importReviewConfirm', { model, tokens, n: items.length }),
+      detail: t('reproduce.importReviewDetail'),
+      justification: t('reproduce.importReviewJustification'),
+      parse: (text) => parseReview(text, items.length),
+    });
+    if (!answer) return null;
+
+    const flagged = answer.value;
+    if (flagged.size) {
+      const [i, why] = flagged.entries().next().value!;
+      c.toast(
+        'warn',
+        t('reproduce.importFlagged', {
+          n: flagged.size,
+          first: `${items[i].test}: ${why}`,
+        }),
+      );
+    }
+    return items.filter((_, i) => !flagged.has(i));
+  } catch (e) {
+    c.toast('error', e instanceof Error ? e.message : String(e));
+    return null;
+  }
 }
 
 /**

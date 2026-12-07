@@ -564,6 +564,8 @@ export async function handleMessage(
       return c.pushRecipe(m.projectId, m.resultId, surface);
     case 'exportRecipes':
       return c.exportRecipes(m.projectId, m.resultId);
+    case 'importRecipes':
+      return c.importRecipes(m.projectId, m.resultId);
     case 'saveRecipeStep':
       return c.saveReproductionSteps(m.projectId, m.resultId, [
         { task: m.task, test: m.test, step: m.step },
@@ -662,6 +664,10 @@ export async function handleMessage(
       return void (await vscode.workspace
         .getConfiguration('bananabox')
         .update('defenseReminders', m.value === true, vscode.ConfigurationTarget.Global));
+    case 'setRequireKickoffs':
+      return void (await vscode.workspace
+        .getConfiguration('bananabox')
+        .update('requireKickoffs', m.value === true, vscode.ConfigurationTarget.Global));
     case 'openSettings': {
       // Only the setting searches the app offers; anything else gets the filter.
       const known = ['bananabox.language', 'bananabox.timeFormat', 'bananabox.browserPath'];

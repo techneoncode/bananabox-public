@@ -99,6 +99,8 @@ export interface StateSnapshot {
   };
   /** The defense countdown is on (setting bananabox.defenseReminders, off by default). */
   defenseReminders?: boolean;
+  /** Every kick-off counts as required (setting bananabox.requireKickoffs, off by default). */
+  requireKickoffs?: boolean;
   /** Checks turned off on the Prepare page, per event (setting). */
   disabledChecks?: DisabledChecks;
 }
@@ -239,6 +241,7 @@ export type WebviewMessage =
   | { type: 'openLensColors' }
   | { type: 'setBananaTheme'; value: boolean }
   | { type: 'setDefenseReminders'; value: boolean }
+  | { type: 'setRequireKickoffs'; value: boolean }
   | { type: 'loadActivities'; projectId: number }
   | { type: 'testDefensePopup'; projectId: number }
   | {
@@ -297,6 +300,8 @@ export type WebviewMessage =
   | { type: 'loadRecipe'; projectId: number; resultId: number }
   /** Opens every recipe of the run, the grader's verdicts and the last local result as one JSON document. */
   | { type: 'exportRecipes'; projectId: number; resultId: number }
+  /** Asks for a JSON file made by an export and saves its commands for the tests of this run. */
+  | { type: 'importRecipes'; projectId: number; resultId: number }
   | {
       type: 'saveRecipeStep';
       projectId: number;

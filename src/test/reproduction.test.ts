@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { flagHints, parseEpilog, parseTestComment, testId } from '../domain/graderComment';
-import { judge, recipeExport } from '../domain/reproduction';
+import { judge, recipeExport, recipeImport } from '../domain/reproduction';
 import { parseDeliveryConfig } from '../delivery/config';
 import type { ReproductionJob, ReproductionRunVM, TestRunVM, TestStep } from '../shared/deliveryTypes';
 import type { TestResultDetail } from '../shared/types';
@@ -353,4 +353,28 @@ test('the recipe export joins each test with the grader verdict and the last loc
     null,
     'a run of another grader result is left out',
   );
+});
+
+test('an export round-trips into the commands to save, and nothing else imports', () => {
+  const step = { command: ['./my_ls', '-l'], source: 'copilot' };
+  const file = {
+    format: 'bananabox-recipes',
+    version: 1,
+    tasks: [{
+      task: '01 - ls',
+      tests: [
+        { name: 'lists', recipe: step },
+        { name: 'no command', recipe: null },
+        { name: 'forgotten', recipe: { command: null, source: 'repository' } },
+      ],
+    }, { tests: [] }],
+  };
+
+  assert.deepEqual(recipeImport(file), [
+    { task: '01 - ls', test: 'lists', step },
+  ]);
+  assert.equal(recipeImport({ ...file, version: 2 }), null);
+  assert.equal(recipeImport({ ...file, format: 'other' }), null);
+  assert.equal(recipeImport(null), null);
+  assert.equal(recipeImport('text'), null);
 });

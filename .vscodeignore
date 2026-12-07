@@ -25,6 +25,7 @@ images/readme/**
 api.json
 worker/**
 .admin_token
+update.sh
 *.vsix
 .claude/**
 images/banner.png

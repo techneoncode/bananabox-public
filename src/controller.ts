@@ -68,6 +68,7 @@ import {
   pushDelivery,
   pushRecipe,
   exportRecipes,
+  importRecipes,
   reproduce,
   saveReproductionSteps,
   suggestRecipe,
@@ -257,6 +258,7 @@ export class Controller implements vscode.Disposable {
         promotion: this.auth.snapshot.promotion,
         cursus: this.auth.snapshot.cursus,
         projects: this.projects.projects ?? [],
+        requireKickoffs: config.requireKickoffs(),
       }),
     );
     this.defenseReminders = new DefenseReminderService(
@@ -353,6 +355,7 @@ export class Controller implements vscode.Disposable {
         if (e.affectsConfiguration('bananabox')) {
           updateStatusBar(this);
           if (e.affectsConfiguration('bananabox.defenseReminders')) updateDefenseReminders(this);
+          if (e.affectsConfiguration('bananabox.requireKickoffs')) void this.calendar.load();
           this.schedulePush();
         }
       }),
@@ -419,6 +422,7 @@ export class Controller implements vscode.Disposable {
       timeFormat: config.timeFormat(),
       copilot: { available: this.copilot.available(), model: this.copilot.modelName(), ready: this.copilot.ready() },
       defenseReminders: config.defenseReminders(),
+      requireKickoffs: config.requireKickoffs(),
       disabledChecks: config.disabledChecks(),
     };
   }
@@ -652,8 +656,16 @@ export class Controller implements vscode.Disposable {
     return exportRecipes(this, projectId, resultId);
   }
 
-  saveReproductionSteps(projectId: number, resultId: number, items: unknown) {
-    return saveReproductionSteps(this, projectId, resultId, items);
+  importRecipes(projectId: number, resultId: number) {
+    return importRecipes(this, projectId, resultId);
+  }
+
+  async saveReproductionSteps(
+    projectId: number,
+    resultId: number,
+    items: unknown,
+  ): Promise<void> {
+    await saveReproductionSteps(this, projectId, resultId, items);
   }
 
   suggestRecipe(projectId: number, resultId: number, tasks: string[], skip: string[] = [], fix: Array<{ task: string; test: string }> = [], all = false) {

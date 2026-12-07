@@ -19,6 +19,7 @@ export function renderMeTab(ctx: Ctx): HTMLElement {
     listGroup(t('app.me.group.app'),
       listRow({ icon: 'symbol-color', label: t('appearance.title'), chevron: true, onclick: () => { ui.page = 'appearance'; ctx.rerender(); } }),
       remindersRow(ctx),
+      kickoffsRow(ctx),
       bananaThemeRow(ctx),
       listRow({ icon: 'globe', label: t('app.me.language'), meta: lang === 'fr' ? 'Français' : 'English', chevron: true,
         onclick: () => ctx.post({ type: 'openSettings', query: 'bananabox.language' }) }),
@@ -46,6 +47,13 @@ function bananaThemeRow(ctx: Ctx): HTMLElement {
   const { t } = ctx;
   return switchRow(ctx, { on: ctx.state.bananaTheme === true, glyph: 'paintcan', label: t('app.me.bananaTheme'), detail: t('app.me.bananaThemeSub'),
     toggle: (on) => { ctx.state.bananaTheme = on; document.body.classList.toggle('bb-brand', on); ctx.post({ type: 'setBananaTheme', value: on }); } });
+}
+
+/** Switch: every kick-off is required (setting bananabox.requireKickoffs, off by default). */
+function kickoffsRow(ctx: Ctx): HTMLElement {
+  const { t } = ctx;
+  return switchRow(ctx, { on: ctx.state.requireKickoffs === true, glyph: 'rocket', label: t('app.me.kickoffs'), detail: t('app.me.kickoffsSub'),
+    toggle: (on) => { ctx.state.requireKickoffs = on; ctx.post({ type: 'setRequireKickoffs', value: on }); } });
 }
 
 /** Switch: the full-screen defense countdown (setting bananabox.defenseReminders, off by default). */

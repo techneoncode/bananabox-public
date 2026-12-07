@@ -548,6 +548,11 @@
           "default": false,
           "markdownDescription": "Show a full-screen countdown 60, 30 and 15 minutes before a defense, follow-up or midterm you are registered to. Off by default; also switchable from the **Me** tab."
         },
+        "bananabox.requireKickoffs": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Treat every kick-off of your promotion as required in the calendar, even before you register to its module. With automatic registration on, you are also registered to them. Off by default; also switchable from the **Me** tab."
+        },
         "bananabox.bananaTheme": {
           "type": "boolean",
           "default": false,

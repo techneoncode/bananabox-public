@@ -39,6 +39,7 @@ export interface CalendarIdentity {
   promotion: number | null;
   cursus: string | null;
   projects: readonly ProjectVM[];
+  requireKickoffs?: boolean;
 }
 
 /**
@@ -149,7 +150,7 @@ export class CalendarService implements vscode.Disposable {
     from: string,
     to: string,
   ): Promise<CalendarEventVM[]> {
-    const { promotion, cursus, projects } = this.identity();
+    const { promotion, cursus, projects, requireKickoffs } = this.identity();
     const promotions = promotion && cursus
       ? `${cursus}:${promotion}`
       : undefined;
@@ -163,6 +164,8 @@ export class CalendarService implements vscode.Disposable {
       mine,
       units,
       new Set(projects.filter(p => p.registered).map(p => p.id)),
+      // Without a promotion filter this would keep the whole school's kick-offs.
+      requireKickoffs && !!promotions,
     );
   }
 

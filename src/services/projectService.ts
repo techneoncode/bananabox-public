@@ -227,7 +227,13 @@ export class ProjectService implements vscode.Disposable {
         Date.now(),
         this.login(),
       );
-      if (Array.isArray(detail.registrations) && this.projects) {
+      // Only enrich: a detail that cannot find our group must not erase the
+      // registration the project list already gave us.
+      if (
+        Array.isArray(detail.registrations)
+        && group.registrationId !== null
+        && this.projects
+      ) {
         this.projects = this.projects.map((p) =>
           p.id === projectId
             ? {

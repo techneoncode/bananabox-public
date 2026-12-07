@@ -53,3 +53,15 @@ test('grader permits solo and group leaders; blocks other members and unknown gr
     assert.equal(submissions, 1);
   } finally { service.dispose(); }
 });
+
+test('the project list masks logins: its lone registration is ours', () => {
+  // Shape of /api/units/instances/projects (har_for_registration.har, project 3645).
+  const listed = { id: 2, isUserRegistered: true, groupSizeMax: 1, repoEnabled: true,
+    registrations: [{ id: 55225, groupName: 'sudoers', leaderLogin: '', members: [{ id: 1, login: '', status: 'accepted' }] }] };
+  const p = normalizeProject(listed, '', 0, 'mate@epitech.eu');
+  assert.equal(p.registered, true);
+  assert.equal(p.registrationId, 55225);
+  assert.equal(p.groupMemberCount, 1);
+  assert.equal(graderGroupRestriction(p), null);
+  assert.equal(normalizeProject({ ...listed, isUserRegistered: false }, '', 0, 'mate@epitech.eu').registrationId, null);
+});

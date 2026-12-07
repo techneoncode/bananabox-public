@@ -89,12 +89,17 @@ export function normalizeProject(
   const sameLogin = (value: unknown) => !!identity
     && typeof value === 'string'
     && value.trim().toLowerCase() === identity;
-  const registration = registrations.find(r => sameLogin(r.leader?.login)
-    || r.members?.some((m: Json) => sameLogin(m.login)))
+  const logins = (r: Json): unknown[] => [
+    r.leader?.login,
+    r.leaderLogin,
+    ...(Array.isArray(r.members) ? r.members.map((m: Json) => m?.login) : []),
+  ].filter(v => typeof v === 'string' && v.trim() !== '');
+  const registration = registrations.find(r => logins(r).some(sameLogin))
+    // The project list masks logins (`leaderLogin: ""`, `members[].login: ""`):
+    // a lone registration with no login to check is ours.
     ?? (registrations.length === 1
       && raw.isUserRegistered !== false
-      && (!identity || (!registrations[0].leader?.login
-        && !Array.isArray(registrations[0].members)))
+      && (!identity || logins(registrations[0]).length === 0)
       ? registrations[0]
       : undefined);
   const members: Json[] | undefined = Array.isArray(registration?.members)
@@ -137,7 +142,8 @@ export function normalizeProject(
     registered: Boolean(raw.isUserRegistered ?? registration),
     registrationId: registration ? Number(registration.id) : null,
     groupName: registration?.groupName ? String(registration.groupName) : null,
-    groupMemberCount: memberLogins?.size ?? null,
+    // Masked logins leave the set empty: fall back to the number of members.
+    groupMemberCount: memberLogins?.size || members?.length || null,
     isGroupLeader: identity && typeof registration?.leader?.login === 'string'
       ? sameLogin(registration.leader.login)
       : null,

@@ -193,12 +193,17 @@ export function renderCalendar(ctx: Ctx): HTMLElement {
   return root;
 }
 
+/** One stable colour per unit, as a school timetable colours its subjects. */
+const unitHue = (code: string) =>
+  [...code].reduce((hue, c) => (hue * 31 + c.charCodeAt(0)) % 360, 0);
+
 /** Sessions placed by time in one column per day; overlaps share the day's width. */
-function timetable(
+export function timetable(
   ctx: Ctx,
   events: CalendarEventVM[],
   days: Date[],
   openDay: (d: Date) => void,
+  hourPx = HOUR_PX,
 ): HTMLElement {
   const { t, lang } = ctx;
   const v = view(ctx);
@@ -252,13 +257,13 @@ function timetable(
 
   const grid = h('div.cal-grid', {
     class: n > 1 ? 'week' : '',
-    style: `height:${(last - first) * HOUR_PX}px`,
+    style: `height:${(last - first) * hourPx}px`,
   });
   for (let hr = first; hr < last; hr++) {
     const label = hourCycle().hourCycle === 'h12'
       ? new Intl.DateTimeFormat(lang, { hour: 'numeric', hourCycle: 'h12' }).format(new Date(2000, 0, 1, hr))
       : `${String(hr).padStart(2, '0')}:00`;
-    grid.append(h('div.cal-hour', { style: `top:${(hr - first) * HOUR_PX}px` }, h('span', label)));
+    grid.append(h('div.cal-hour', { style: `top:${(hr - first) * hourPx}px` }, h('span', label)));
   }
   for (let d = 1; d < n; d++) {
     grid.append(h('div.cal-col-line', { style: `left:${x(d / n)}`, 'aria-hidden': 'true' }));
@@ -268,7 +273,7 @@ function timetable(
     const now = hourOf(new Date().toISOString());
     if (now >= first && now <= last) {
       grid.append(h('div.cal-now', {
-        style: `top:${(now - first) * HOUR_PX}px;left:${x(todayAt / n)};width:calc((100% - ${gutter}px) / ${n})`,
+        style: `top:${(now - first) * hourPx}px;left:${x(todayAt / n)};width:calc((100% - ${gutter}px) / ${n})`,
         'aria-hidden': 'true',
       }));
     }
@@ -280,15 +285,15 @@ function timetable(
     const { col, of } = lane.get(e.id)!;
     const d = dayIndex(e.start);
     const i = Math.min(order.indexOf(e), 14);
-    const top = (hourOf(e.start) - first) * HOUR_PX;
-    const height = Math.max(20, (hourOf(e.end) - hourOf(e.start)) * HOUR_PX - 2);
+    const top = (hourOf(e.start) - first) * hourPx;
+    const height = Math.max(20, (hourOf(e.end) - hourOf(e.start)) * hourPx - 2);
     const range = `${timeOnly(e.start, lang)}–${timeOnly(e.end, lang)}${e.room ? ` · ${e.room}` : ''}`;
     grid.append(h('button.cal-ev', {
       type: 'button',
       class: `${s.tone ? `is-${s.tone}` : ''}${v.open === e.id ? ' open' : ''}`,
       'aria-expanded': String(v.open === e.id),
       title: `${e.title} · ${range} · ${t(s.key)}`,
-      style: `top:${top}px;height:${height}px;left:${x((d + col / of) / n)};width:calc((100% - ${gutter}px) / ${n * of} - 2px);--i:${i}`,
+      style: `top:${top}px;height:${height}px;left:${x((d + col / of) / n)};width:calc((100% - ${gutter}px) / ${n * of} - 2px);--i:${i};--hue:${unitHue(e.unitCode)}`,
       onclick: () => {
         v.open = v.open === e.id ? null : e.id;
         v.confirm = null;
@@ -297,6 +302,7 @@ function timetable(
     },
     h('span.cal-ev-title', icon(s.glyph), h('span.ellipsis', e.title)),
     height > 34 && h('span.cal-ev-meta.ellipsis', range),
+    e.room && h('span.cal-ev-room', e.room),
     height > 52 && e.mySlot && h('span.cal-ev-slot', icon('clock'), timeOnly(e.mySlot.start, lang))));
   }
   return h('div.cal-timetable', head, grid);

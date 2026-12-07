@@ -53,3 +53,18 @@ test('project details enrich only the signed-in student group and its repository
     assert.equal(p?.repoLink, link);
   } finally { service.dispose(); }
 });
+
+test('project details that cannot find our group keep the registration from the list', async () => {
+  const client = { projectDetail: async () => ({ registrations: [
+    { id: 10, leader: { login: 'other' }, members: [{ login: 'other' }] },
+    { id: 11, leader: { login: 'someone' }, members: [{ login: 'someone' }] },
+  ] }) } as unknown as EpitechClient;
+  const memento = { get: (_key: string, fallback: unknown) => fallback, update: async () => {} } as unknown as vscode.Memento;
+  const service = new ProjectService(client, memento, () => 'mate');
+  service.projects = [normalizeProject({ id: 1, isUserRegistered: true, registrations: [{ id: 20 }] }, '', 0, 'mate')];
+  try {
+    const p = await service.resolveResources(1);
+    assert.equal(p?.registered, true);
+    assert.equal(p?.registrationId, 20);
+  } finally { service.dispose(); }
+});

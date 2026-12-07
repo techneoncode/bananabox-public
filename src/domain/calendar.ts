@@ -32,6 +32,7 @@ export const schoolYear = (d: Date) =>
   d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1;
 
 const EXTRACURRICULAR = /^(?:S-|B-INN-)/i;
+const KICKOFF = /kick[\s-]?off/i;
 const REQUIRED_NAME = /kick[\s-]?off|mid[\s-]?term|defen[cs]e|soutenance|follow[\s-]?up|suivi|review|evaluation|évaluation|exam|mcq|qcm|unit presentation|réunion administrative/i;
 const OPTIONAL_NAME = /boot[\s-]?strap|rattrapage|retake|resit|assistance|révision libre|revision|permanence/i;
 const MANDATORY_TEXT = /\b(?:mandatory|obligatoires?|compulsory)\b/i;
@@ -48,13 +49,15 @@ export function isRequiredSession(name: string, description: string): boolean {
  * project they are registered to. `required` marks what must be attended (see
  * `isRequiredSession`). An activity offered as several sessions needs only one:
  * once the student holds one, the others are `alternative`. Events the student
- * is registered to are always kept.
+ * is registered to are always kept. With `everyKickoff`, kick-offs are kept and
+ * required even before the student registers to their unit or project.
  */
 export function normalizeEvents(
   raw: unknown,
   mine: unknown,
   units: ReadonlySet<string>,
   projects: ReadonlySet<number>,
+  everyKickoff = false,
 ): CalendarEventVM[] {
   const registered = new Map<number, Record<string, any>>();
   for (const e of Array.isArray(mine) ? mine : []) {
@@ -84,11 +87,14 @@ export function normalizeEvents(
       && units.has(e.unitCode)
       && !EXTRACURRICULAR.test(e.unitCode)
       && (projectId === null || projects.has(projectId));
-    if (!isMine && !mineUnit) continue;
-
     const title = String(
       e.fullTitle || e.activityName || e.title || 'Session',
     ).trim();
+    const kickoff = everyKickoff
+      && KICKOFF.test(title)
+      && !EXTRACURRICULAR.test(String(e.unitCode ?? ''));
+    if (!isMine && !mineUnit && !kickoff) continue;
+
     const activityId = num(e.activityInstanceId);
     const slots = e.activitySlotsEnabled === true;
     const count = slots
@@ -121,8 +127,8 @@ export function normalizeEvents(
       projectId,
       slots,
       registered: isMine,
-      required: mineUnit
-        && isRequiredSession(title, String(e.activityDescription ?? '')),
+      required: kickoff || (mineUnit
+        && isRequiredSession(title, String(e.activityDescription ?? ''))),
       alternative: !isMine && !!activityId
         && [...registered.values()]
           .some(r => r.activityInstanceId === activityId),
@@ -181,22 +187,6 @@ export const canRegister = (e: CalendarEventVM, now = Date.now()) =>
   !e.registered && !e.alternative && Date.parse(e.start) > now
     && (!e.deadline || Date.parse(e.deadline) > now);
 
-/** Groups sessions sorted by start into runs that overlap in time. */
-export function overlapGroups<T extends { start: string; end: string }>(
-  sorted: T[],
-): Array<{ items: T[]; end: number }> {
-  const groups: Array<{ items: T[]; end: number }> = [];
-  for (const e of sorted) {
-    const last = groups[groups.length - 1];
-    if (last && Date.parse(e.start) < last.end) {
-      last.items.push(e);
-      last.end = Math.max(last.end, Date.parse(e.end));
-      continue;
-    }
-    groups.push({ items: [e], end: Date.parse(e.end) });
-  }
-  return groups;
-}
 
 export function validatePrefs(raw: unknown): CalendarPrefs | null {
   const r = record(raw);

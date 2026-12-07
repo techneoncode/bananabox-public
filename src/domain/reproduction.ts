@@ -80,6 +80,40 @@ export function judge(
   return { reproduced, passes };
 }
 
+const IMPORT_MAX = 500;
+
+/**
+ * The commands of a file made by `recipeExport`, ready for the host's usual
+ * step validation. Tests the exporter had no command for are skipped, so an
+ * import never wipes a command already saved. Null when it is not such a file.
+ */
+export function recipeImport(
+  raw: unknown,
+): Array<{ task: string; test: string; step: unknown }> | null {
+  const doc = raw as { format?: unknown; version?: unknown; tasks?: unknown };
+  if (
+    doc?.format !== 'bananabox-recipes'
+    || doc.version !== 1
+    || !Array.isArray(doc.tasks)
+  ) {
+    return null;
+  }
+
+  const items: Array<{ task: string; test: string; step: unknown }> = [];
+  for (const task of doc.tasks) {
+    if (typeof task?.task !== 'string' || !Array.isArray(task.tests)) continue;
+    for (const test of task.tests) {
+      const step = test?.recipe;
+      if (typeof test?.name !== 'string' || !Array.isArray(step?.command)) {
+        continue;
+      }
+      items.push({ task: task.task, test: test.name, step });
+      if (items.length >= IMPORT_MAX) return items;
+    }
+  }
+  return items;
+}
+
 const OUTPUT_MAX = 4000;
 const clip = (s: string) =>
   (s.length > OUTPUT_MAX ? `${s.slice(0, OUTPUT_MAX)}…` : s);
